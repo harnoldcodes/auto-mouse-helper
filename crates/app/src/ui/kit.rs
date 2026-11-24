@@ -301,6 +301,15 @@ impl Section {
         (row, l)
     }
 
+    /// A row with a label on the left and a switch on the right, as macOS settings have.
+    pub fn switch(&self, label: &str, on_change: impl Fn(bool) + 'static) -> super::switch::Switch {
+        let sw = super::switch::Switch::new(&self.boxed, label, on_change);
+        let right = BoxSizer::builder(Orientation::Horizontal).build();
+        right.add(&sw.panel, 0, SizerFlag::AlignCenterVertical, 0);
+        self.row(label, &right);
+        sw
+    }
+
     /// A row of its own (hidden with `w`).
     pub fn add(&self, w: &(impl WxWidget + Clone + 'static)) {
         self.cell(Some(Box::new(w.clone()))).add(w, 0, SizerFlag::Expand, 0);
@@ -412,12 +421,6 @@ pub fn shown(w: &dyn WxWidget, on: bool) -> bool {
 pub fn enabled(w: &dyn WxWidget, on: bool) {
     if w.is_enabled() != on {
         w.enable(on);
-    }
-}
-
-pub fn check(c: &CheckBox, on: bool) {
-    if c.get_value() != on {
-        c.set_value(on);
     }
 }
 

@@ -2,6 +2,7 @@
 pub mod key_picker;
 pub mod kit;
 pub mod layer;
+pub mod switch;
 pub mod widgets;
 pub mod window;
 

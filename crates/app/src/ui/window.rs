@@ -14,6 +14,7 @@ use wxdragon::prelude::*;
 
 use super::kit::*;
 use super::layer::LayerTab;
+use super::switch::Switch;
 use super::widgets::*;
 use crate::app::{self, act, App, Recording};
 use crate::engine::ScrollState;
@@ -491,17 +492,17 @@ struct GeneralTab {
     keyboard: Text,
     trackballs: Text,
     layer: Text,
-    pause: CheckBox,
+    pause: Switch,
     shortcut_current: Text,
     shortcut_learn: Button,
     shortcut_none: Button,
     shortcut_note: Wrapping,
-    show_icon: CheckBox,
-    show_dock: CheckBox,
+    show_icon: Switch,
+    show_dock: Switch,
     both_hidden: Wrapping,
-    login: CheckBox,
+    login: Switch,
     login_status: Wrapping,
-    verbose: CheckBox,
+    verbose: Switch,
     path: Wrapping,
     version: Text,
     dev_badge: Pill,
@@ -518,12 +519,7 @@ impl GeneralTab {
         s.row("Trackballs", &hbox!(0; &trackballs.w));
         let layer = Text::new(&s.boxed, "");
         s.row("Auto-Mouse Layer", &hbox!(0; &layer.w));
-        let pause = CheckBox::builder(&s.boxed).with_label("Pause the helper").build();
-        pause.on_toggled(|e| {
-            let v = e.is_checked();
-            act(move |a| a.set_user_paused(v))
-        });
-        s.add(&pause);
+        let pause = s.switch("Pause the helper", |v| act(move |a| a.set_user_paused(v)));
         let h = page.help(
             &s.boxed,
             "While paused, the ball only moves the pointer and the helper lets go of the keyboard's connection.",
@@ -548,28 +544,18 @@ impl GeneralTab {
         s.attach(&shortcut_note.text);
 
         let s = page.section("Appearance");
-        let show_icon = CheckBox::builder(&s.boxed)
-            .with_label("Show the icon in the menu bar")
-            .build();
-        show_icon.on_toggled(|e| {
-            let v = e.is_checked();
+        let show_icon = s.switch("Show the icon in the menu bar", |v| {
             act(move |a| a.edit(|c| c.show_menu_bar_icon = v))
         });
-        s.add(&show_icon);
         let h = page.help(
             &s.boxed,
             "The ring in the middle of the icon fills with green while the Auto-Mouse Layer is on.",
             40,
         );
         s.attach(&h.text);
-        let show_dock = CheckBox::builder(&s.boxed)
-            .with_label("Show in the Dock and the app switcher")
-            .build();
-        show_dock.on_toggled(|e| {
-            let v = e.is_checked();
+        let show_dock = s.switch("Show in the Dock and the app switcher", |v| {
             act(move |a| a.edit(|c| c.show_in_dock = v))
         });
-        s.add(&show_dock);
         let both_hidden = page.help(
             &s.boxed,
             "With both off, open Dygma Auto-Mouse Helper again (from Finder or Spotlight) to get back to this window.",
@@ -578,22 +564,12 @@ impl GeneralTab {
         s.attach(&both_hidden.text);
 
         let s = page.section("Startup");
-        let login = CheckBox::builder(&s.boxed).with_label("Start at login").build();
-        login.on_toggled(|e| {
-            let v = e.is_checked();
-            act(move |a| a.edit(|c| c.start_at_login = v))
-        });
-        s.add(&login);
+        let login = s.switch("Start at login", |v| act(move |a| a.edit(|c| c.start_at_login = v)));
         let login_status = page.help(&s.boxed, "", 40);
         s.attach(&login_status.text);
 
         let s = page.section("Settings file and log");
-        let verbose = CheckBox::builder(&s.boxed).with_label("Detailed log").build();
-        verbose.on_toggled(|e| {
-            let v = e.is_checked();
-            act(move |a| a.edit(|c| c.verbose = v))
-        });
-        s.add(&verbose);
+        let verbose = s.switch("Detailed log", |v| act(move |a| a.edit(|c| c.verbose = v)));
         let h = page.help(
             &s.boxed,
             "Logs every layer change, scroll change and trackball button press.",
@@ -675,7 +651,7 @@ impl GeneralTab {
             ScrollState::Off if a.engine.layer_active => "on",
             ScrollState::Off => "off",
         });
-        check(&self.pause, a.engine.user_paused);
+        self.pause.set(a.engine.user_paused);
 
         // The pause shortcut.
         let current = c.pause_shortcut.as_ref();
@@ -711,13 +687,13 @@ impl GeneralTab {
             .text
             .set_foreground_color(if warn { orange() } else { secondary() });
 
-        check(&self.show_icon, c.show_menu_bar_icon);
-        check(&self.show_dock, c.show_in_dock);
+        self.show_icon.set(c.show_menu_bar_icon);
+        self.show_dock.set(c.show_in_dock);
         changed |= shown(&self.both_hidden.text, !c.show_menu_bar_icon && !c.show_in_dock);
-        check(&self.login, c.start_at_login);
+        self.login.set(c.start_at_login);
         changed |= shown(&self.login_status.text, !a.login_status.is_empty());
         changed |= self.login_status.set(&a.login_status);
-        check(&self.verbose, c.verbose);
+        self.verbose.set(c.verbose);
         let path = format!(
             "All settings live in {}. Changes made here are saved there, and edits made there show up here.",
             a.store.display_path()
@@ -1133,8 +1109,8 @@ impl Dot {
 /// two can share), and a live read-out to try it with.
 struct ToggleScrollSection {
     source: TapSource,
-    on: CheckBox,
-    same: CheckBox,
+    on: Switch,
+    same: Switch,
     max_ms: NumberRow,
     max_motion: NumberRow,
     pill: Pill,
@@ -1150,22 +1126,13 @@ impl ToggleScrollSection {
             "scroll key"
         };
         let s = page.section("Toggle Scroll");
-        let on = CheckBox::builder(&s.boxed)
-            .with_label(&format!("Tap a {what} for Toggle Scroll"))
-            .build();
-        on.on_toggled(move |e| {
-            let v = e.is_checked();
+        let on = s.switch(&format!("Tap a {what} for Toggle Scroll"), move |v| {
             act(move |a| a.edit(|c| source.get_mut(c).toggle_scroll = v))
         });
-        s.add(&on);
-        let same = CheckBox::builder(&s.boxed)
-            .with_label("Use the same timing for the scroll buttons and the scroll keys")
-            .build();
-        same.on_toggled(move |e| {
-            let v = e.is_checked();
-            act(move |a| a.edit(|c| c.set_same_tap_timing(v, source)))
-        });
-        s.add(&same);
+        let same = s.switch(
+            "Use the same timing for the scroll buttons and the scroll keys",
+            move |v| act(move |a| a.edit(|c| c.set_same_tap_timing(v, source))),
+        );
         let max_ms = NumberRow::new(
             page,
             &s,
@@ -1209,8 +1176,8 @@ impl ToggleScrollSection {
         let c = a.store.config();
         let t = self.source.get(c);
         let mut changed = false;
-        check(&self.on, t.toggle_scroll);
-        check(&self.same, c.same_tap_timing);
+        self.on.set(t.toggle_scroll);
+        self.same.set(c.same_tap_timing);
         self.max_ms.set(t.max_ms);
         self.max_motion.set(t.max_motion as f64);
         self.max_ms.enable(t.toggle_scroll);
@@ -1542,9 +1509,9 @@ struct SensitivityTab {
     window: NumberRow,
     idle: NumberRow,
     gain_y: NumberRow,
-    invert_y: CheckBox,
+    invert_y: Switch,
     gain_x: NumberRow,
-    invert_x: CheckBox,
+    invert_x: Switch,
     sideways_footer: Wrapping,
 }
 
@@ -1604,13 +1571,7 @@ impl SensitivityTab {
             2,
             |v| act(move |a| a.edit(|c| c.gain_y = v)),
         );
-        let invert_y = CheckBox::builder(&s.boxed).with_label("Reverse").build();
-        invert_y.on_toggled(|e| {
-            let v = e.is_checked();
-            act(move |a| a.edit(|c| c.invert_y = v))
-        });
-        s.add(&invert_y);
-        page.sizer.add_spacer(12);
+        let invert_y = s.switch("Reverse", |v| act(move |a| a.edit(|c| c.invert_y = v)));
 
         let s = page.section("Scrolling sideways");
         let gain_x = NumberRow::new(
@@ -1624,12 +1585,7 @@ impl SensitivityTab {
             2,
             |v| act(move |a| a.edit(|c| c.gain_x = v)),
         );
-        let invert_x = CheckBox::builder(&s.boxed).with_label("Reverse").build();
-        invert_x.on_toggled(|e| {
-            let v = e.is_checked();
-            act(move |a| a.edit(|c| c.invert_x = v))
-        });
-        s.add(&invert_x);
+        let invert_x = s.switch("Reverse", |v| act(move |a| a.edit(|c| c.invert_x = v)));
         let sideways_footer = page.footer("");
         SensitivityTab {
             page,
@@ -1652,9 +1608,9 @@ impl SensitivityTab {
         self.window.set(c.activation_window_ms);
         self.idle.set(c.idle_timeout_ms);
         self.gain_y.set(c.gain_y);
-        check(&self.invert_y, c.invert_y);
+        self.invert_y.set(c.invert_y);
         self.gain_x.set(c.gain_x);
-        check(&self.invert_x, c.invert_x);
+        self.invert_x.set(c.invert_x);
         let rolls = c.horizontal_scroll_key.is_some() && c.horizontal_key_rolling != SidewaysRolling::Sideways;
         let footer = format!(
             "Reverse off: the content follows the ball, as on a trackpad.{}",
