@@ -149,6 +149,10 @@ fn main() {
             objc2_app_kit::NSWindow::setAllowsAutomaticWindowTabbing(false, mtm);
         }
         wx.on_reopen_app(|| app::act(|a| a.show_settings()));
+        // A quit from outside the app (AppleScript, the Dock, logging out, Homebrew): wx's own
+        // answer asks every window to close first, and the settings window only hides, which
+        // wx takes as "don't quit". The app always quits; will_terminate lets go of the layer.
+        wx.on_should_terminate(|| true);
         wx.on_will_terminate(|| {
             app::with(|a| a.will_terminate());
         });
