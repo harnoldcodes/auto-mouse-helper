@@ -374,7 +374,6 @@ fn next(mut steps: Vec<Step>, out: PathBuf) {
                 set_appearance(dark);
                 a.show_settings_quietly();
                 if let Some(w) = &a.window {
-                    w.frame.move_window(-20000, -20000);
                     w.frame.set_client_size(Size::new(size.0, size.1));
                     w.select_tab(tab);
                 }
@@ -416,6 +415,9 @@ fn next(mut steps: Vec<Step>, out: PathBuf) {
                 HashMap::from([(80, "Sideways key".to_string())]),
                 |_| {},
             );
+            if let Some(f) = ui::key_picker::frame() {
+                keep_away(&f);
+            }
             mainq::after(SETTLE, move || {
                 let path = out.join(format!("{name}.png"));
                 if ui::key_picker::snapshot(&path) {
@@ -446,12 +448,40 @@ impl App {
     /// shouldn't take the focus from the app you're using).
     pub fn show_settings_quietly(&mut self) {
         if self.window.is_none() {
-            self.window = Some(ui::SettingsWindow::new());
+            let w = ui::SettingsWindow::new();
+            keep_away(&w.frame);
+            self.window = Some(w);
         }
         let mut w = self.window.take().expect("just made");
         w.refresh(self);
         w.frame.show(true);
         self.window = Some(w);
+    }
+}
+
+/// Keeps a window the renderer draws off screen and away from window managers: a tiling one
+/// would move it on screen and resize it to fit its layout. A borderless window isn't a
+/// standard window, which is all they arrange. (The shots leave out the title bar anyway.)
+fn keep_away(w: &impl WxWidget) {
+    let view = w.get_handle() as *mut AnyObject;
+    if view.is_null() {
+        return;
+    }
+    // SAFETY: a wx window's handle is its NSView; these are NSWindow setters, on the main thread.
+    unsafe {
+        let window: *mut AnyObject = msg_send![view, window];
+        if window.is_null() {
+            return;
+        }
+        let content: objc2_foundation::NSRect = msg_send![window, contentRectForFrameRect: {
+            let f: objc2_foundation::NSRect = msg_send![window, frame];
+            f
+        }];
+        let _: () = msg_send![window, setStyleMask: 0usize]; // NSWindowStyleMaskBorderless
+                                                             // Transient and IgnoresCycle: not in Mission Control or the window cycle.
+        let _: () = msg_send![window, setCollectionBehavior: (1usize << 3) | (1usize << 6)];
+        let at = objc2_foundation::NSRect::new(objc2_foundation::NSPoint::new(-20000.0, -20000.0), content.size);
+        let _: () = msg_send![window, setFrame: at, display: false];
     }
 }
 

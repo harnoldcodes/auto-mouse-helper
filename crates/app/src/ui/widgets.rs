@@ -190,11 +190,9 @@ impl NumberRow {
         let help_text = page.help(parent, help, 60);
         let col = BoxSizer::builder(Orientation::Vertical).build();
         col.add_sizer(&top, 0, SizerFlag::Expand, 0);
-        col.add(&slider, 0, SizerFlag::Expand | SizerFlag::Top, 4);
-        col.add(&help_text.text, 0, SizerFlag::Top, 2);
-        section
-            .rows
-            .add_sizer(&col, 0, SizerFlag::Expand | SizerFlag::Top | SizerFlag::Bottom, 4);
+        col.add(&slider, 0, SizerFlag::Expand, 0);
+        col.add(&help_text.text, 0, SizerFlag::Expand, 0);
+        section.add_sizer_with(&col, &title_text);
 
         let clamp = move |v: f64| v.clamp(range.0, range.1);
         let f = on_change.clone();

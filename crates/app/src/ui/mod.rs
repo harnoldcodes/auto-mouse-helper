@@ -7,12 +7,12 @@ pub mod window;
 
 pub use window::SettingsWindow;
 
-/// Draws a top-level window's content (without its title bar) into a PNG at `path`, at the
-/// screen's scale, without a screen capture: the window can be covered, tiled or off screen.
-/// For the screenshots and tests; returns false if AppKit couldn't draw it.
+/// Draws a top-level window's content (without its title bar) into a PNG at `path`, at 2x
+/// whatever the screen, without a screen capture: the window can be covered, tiled or off
+/// screen. For the screenshots and tests; returns false if AppKit couldn't draw it.
 pub fn snapshot(w: &impl wxdragon::prelude::WxWidget, path: &std::path::Path) -> bool {
     use objc2::msg_send;
-    use objc2::rc::Retained;
+    use objc2::rc::{Allocated, Retained};
     use objc2::runtime::AnyObject;
     use objc2_foundation::{NSDictionary, NSRect, NSString};
     let view = w.get_handle() as *mut AnyObject;
@@ -37,8 +37,22 @@ pub fn snapshot(w: &impl wxdragon::prelude::WxWidget, path: &std::path::Path) ->
             (frame_view, msg_send![inner, convertRect: b, toView: frame_view])
         };
         let _: () = msg_send![content, layoutSubtreeIfNeeded];
-        let rep: Option<Retained<AnyObject>> = msg_send![content, bitmapImageRepForCachingDisplayInRect: bounds];
+        // A bitmap at 2x of the area, so the shots are the same on a 1x or a Retina screen.
+        let alloc: Allocated<AnyObject> = msg_send![objc2::class!(NSBitmapImageRep), alloc];
+        let space = NSString::from_str("NSDeviceRGBColorSpace");
+        let rep: Option<Retained<AnyObject>> = msg_send![alloc,
+            initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>(),
+            pixelsWide: (bounds.size.width * 2.0).round() as isize,
+            pixelsHigh: (bounds.size.height * 2.0).round() as isize,
+            bitsPerSample: 8isize,
+            samplesPerPixel: 4isize,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: &*space,
+            bytesPerRow: 0isize,
+            bitsPerPixel: 0isize];
         let Some(rep) = rep else { return false };
+        let _: () = msg_send![&*rep, setSize: bounds.size];
         let _: () = msg_send![content, cacheDisplayInRect: bounds, toBitmapImageRep: &*rep];
         let props = NSDictionary::<NSString, AnyObject>::new();
         // NSBitmapImageFileTypePNG = 4

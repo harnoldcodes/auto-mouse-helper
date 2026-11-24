@@ -172,6 +172,11 @@ pub fn open(parent: Option<&Frame>, current: Option<i32>, others: HashMap<i32, S
     search.set_focus();
 }
 
+/// The open list's window, if any (for the screenshots).
+pub fn frame() -> Option<Frame> {
+    OPEN.with(|o| o.borrow().as_ref().map(|s| s.borrow().frame))
+}
+
 /// Draws the open list into a PNG (for the screenshots).
 pub fn snapshot(path: &std::path::Path) -> bool {
     let frame = OPEN.with(|o| o.borrow().as_ref().map(|s| s.borrow().frame));

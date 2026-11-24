@@ -529,7 +529,7 @@ impl GeneralTab {
             "While paused, the ball only moves the pointer and the helper lets go of the keyboard's connection.",
             40,
         );
-        s.add(&h.text);
+        s.attach(&h.text);
         let shortcut_current = Text::new(&s.boxed, "None");
         let shortcut_learn = Button::builder(&s.boxed).with_label("Learn…").build();
         let shortcut_none = Button::builder(&s.boxed).with_label("None").build();
@@ -545,7 +545,7 @@ impl GeneralTab {
             })
         });
         let shortcut_note = page.help(&s.boxed, "", 40);
-        s.add(&shortcut_note.text);
+        s.attach(&shortcut_note.text);
 
         let s = page.section("Appearance");
         let show_icon = CheckBox::builder(&s.boxed)
@@ -561,7 +561,7 @@ impl GeneralTab {
             "The ring in the middle of the icon fills with green while the Auto-Mouse Layer is on.",
             40,
         );
-        s.add(&h.text);
+        s.attach(&h.text);
         let show_dock = CheckBox::builder(&s.boxed)
             .with_label("Show in the Dock and the app switcher")
             .build();
@@ -575,7 +575,7 @@ impl GeneralTab {
             "With both off, open Dygma Auto-Mouse Helper again (from Finder or Spotlight) to get back to this window.",
             40,
         );
-        s.add(&both_hidden.text);
+        s.attach(&both_hidden.text);
 
         let s = page.section("Startup");
         let login = CheckBox::builder(&s.boxed).with_label("Start at login").build();
@@ -585,7 +585,7 @@ impl GeneralTab {
         });
         s.add(&login);
         let login_status = page.help(&s.boxed, "", 40);
-        s.add(&login_status.text);
+        s.attach(&login_status.text);
 
         let s = page.section("Settings file and log");
         let verbose = CheckBox::builder(&s.boxed).with_label("Detailed log").build();
@@ -599,7 +599,7 @@ impl GeneralTab {
             "Logs every layer change, scroll change and trackball button press.",
             40,
         );
-        s.add(&h.text);
+        s.attach(&h.text);
         let open = Button::builder(&s.boxed).with_label("Open config.json5").build();
         let reveal = Button::builder(&s.boxed).with_label("Show in Finder").build();
         let log = Button::builder(&s.boxed).with_label("Show Log").build();
@@ -608,7 +608,7 @@ impl GeneralTab {
         log.on_click(|_| act(|a| a.open_log()));
         s.add_sizer(&hbox!(8; &open, &reveal, &log));
         let path = page.help(&s.boxed, "", 40);
-        s.add(&path.text);
+        s.attach(&path.text);
 
         let s = page.section("");
         let version = Text::new(&s.boxed, "");
@@ -859,7 +859,7 @@ impl ScrollButtonTab {
         let page = Page::new(nb);
         let section = page.section("Mice and trackballs");
         let holder = BoxSizer::builder(Orientation::Vertical).build();
-        section.rows.add_sizer(&holder, 0, SizerFlag::Expand, 0);
+        section.add_sizer(&holder);
         page.footer(
       "Tick the ones whose movement turns on the Auto-Mouse Layer, and that can scroll. The dot lights up while a \
        device moves, to tell them apart. Each ticked one can have its own scroll button: hold it for Drag Scroll, tap \
@@ -1413,7 +1413,6 @@ impl ScrollKeyTab {
         let row = hbox!(12; &label);
         row.add_sizer(&radios, 0, SizerFlag::Left, 12);
         s.add_sizer(&row);
-        s.line();
         let vertical = KeyRow::new(&page, &s, ScrollKeyRole::Vertical);
         let horizontal = KeyRow::new(&page, &s, ScrollKeyRole::Horizontal);
 

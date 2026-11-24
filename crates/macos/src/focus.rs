@@ -48,6 +48,13 @@ impl Focus {
         thread::Builder::new()
             .name("focus".into())
             .spawn(move || {
+                // As high as the main thread, as the Swift app's GCD queue was (it ran at the
+                // QoS of the main thread that queued the work): a layer switch goes out as soon
+                // as it's queued, on a performance core, instead of waiting at default QoS.
+                // SAFETY: sets this thread's own QoS class; no pointers involved.
+                unsafe {
+                    libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
+                }
                 for job in rx {
                     guarded("focus", (), || job(&mut port));
                 }
@@ -121,11 +128,23 @@ impl Focus {
         let _ = rx.recv();
     }
 
-    /// Sends a command without waiting for the reply (1 second timeout).
+    /// Sends a command without waiting for the reply (1 second timeout). With a detailed
+    /// log, logs how long it waited in the queue and for the keyboard's reply.
     pub fn send(&self, cmd: &str) {
         let cmd = cmd.to_string();
+        let queued = Instant::now();
         self.run(move |p| {
-            p.transact(&cmd, 1.0);
+            let started = Instant::now();
+            let r = p.transact(&cmd, 1.0);
+            helper_core::log::vlog(|| {
+                format!(
+                    "focus: '{}' {} after {:.1} ms in the queue, {:.1} ms on the wire",
+                    prefix40(&cmd),
+                    if r.is_some() { "answered" } else { "not answered" },
+                    (started - queued).as_secs_f64() * 1000.0,
+                    started.elapsed().as_secs_f64() * 1000.0
+                )
+            });
         });
     }
 

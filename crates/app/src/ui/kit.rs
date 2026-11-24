@@ -6,9 +6,15 @@ use std::rc::Rc;
 
 use wxdragon::prelude::*;
 
-/// Space around a page's content, and between rows.
+/// Space around a page's content.
 pub const MARGIN: i32 = 20;
-pub const GAP: i32 = 8;
+/// Space above and below each row of a section, as in the Swift app's grouped forms (rows
+/// about 37 points apart, a hairline between them).
+const CELL_PAD: i32 = 10;
+/// Space between a section and the next section's title.
+const SECTION_GAP: i32 = 24;
+/// How far a section's rows (and its title) are indented from the box's edges.
+const INDENT: i32 = 10;
 
 /// The secondary text colour, as macOS draws it.
 pub fn secondary() -> Colour {
@@ -25,7 +31,8 @@ pub fn red() -> Colour {
 
 pub fn small_font(w: &impl WxWidget) -> Option<Font> {
     let mut f = w.get_font()?;
-    f.set_point_size((f.get_point_size() - 2).max(9));
+    // 10 points next to the 13-point system font, as macOS's footnote style.
+    f.set_point_size((f.get_point_size() - 3).max(9));
     Some(f)
 }
 
@@ -68,6 +75,8 @@ pub struct Page {
     pub window: ScrolledWindow,
     pub sizer: BoxSizer,
     wrapping: Rc<RefCell<Vec<Wrapping>>>,
+    /// Each section's rows, to keep the lines between them in step with what's shown.
+    sections: Rc<RefCell<Vec<Cells>>>,
 }
 
 impl Page {
@@ -106,6 +115,7 @@ impl Page {
             window,
             sizer,
             wrapping,
+            sections: Rc::new(RefCell::new(Vec::new())),
         }
     }
 
@@ -135,27 +145,63 @@ impl Page {
         w
     }
 
-    /// A titled box of rows, added to the page.
+    /// A section added to the page: a bold title over a box of rows.
     pub fn section(&self, title: &str) -> Section {
-        let sb = StaticBoxSizerBuilder::new_with_label(Orientation::Vertical, &self.window, title).build();
-        let boxed = sb.get_static_box().expect("a static box sizer has its box");
+        if !self.sections.borrow().is_empty() {
+            self.sizer.add_spacer(SECTION_GAP);
+        }
+        if !title.is_empty() {
+            let t = StaticText::builder(&self.window).with_label(title).build();
+            if let Some(f) = bold_font(&t) {
+                t.set_font(&f);
+            }
+            self.sizer.add(&t, 0, SizerFlag::Left | SizerFlag::Bottom, INDENT);
+        }
+        // A rounded, tinted card, painted rather than a system box, whose own margins would
+        // push the rows down and in. The tint is picked when it's drawn, so it follows the
+        // appearance.
+        let boxed = Panel::builder(&self.window).build();
+        let b = boxed;
+        boxed.on_paint(move |_| {
+            let dc = PaintDC::new(&b);
+            let size = b.get_client_size();
+            let fill = if super::widgets::is_dark() {
+                Colour::rgb(0x31, 0x31, 0x31)
+            } else {
+                Colour::rgb(0xf8, 0xf8, 0xf8)
+            };
+            dc.set_brush(fill, BrushStyle::Solid);
+            dc.set_pen(fill, 0, PenStyle::Transparent);
+            dc.draw_rounded_rectangle(0, 0, size.width, size.height, 10.0);
+        });
+        boxed.on_size(move |e| {
+            b.refresh(true, None);
+            e.skip(true);
+        });
         let rows = BoxSizer::builder(Orientation::Vertical).build();
-        sb.add_sizer(&rows, 1, SizerFlag::Expand | SizerFlag::All, 10);
-        self.sizer.add_sizer(&sb, 0, SizerFlag::Expand | SizerFlag::Bottom, 4);
-        Section { boxed, rows }
+        let outer = BoxSizer::builder(Orientation::Vertical).build();
+        outer.add_sizer(&rows, 1, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right, INDENT);
+        outer.add_spacer(2);
+        boxed.set_sizer(outer, true);
+        self.sizer.add(&boxed, 0, SizerFlag::Expand, 0);
+        let cells = Rc::new(RefCell::new(Vec::new()));
+        self.sections.borrow_mut().push(cells.clone());
+        Section { boxed, rows, cells }
     }
 
     /// Help text under the last section.
     pub fn footer(&self, text: &str) -> Wrapping {
-        let w = self.help(&self.window, text, 8);
+        let w = self.help(&self.window, text, 2 * INDENT);
         self.sizer
-            .add(&w.text, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Bottom, 4);
-        self.sizer.add_spacer(16);
+            .add(&w.text, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, INDENT);
         w
     }
 
     /// Lays the page out again after rows were shown, hidden or changed.
     pub fn relayout(&self) {
+        for cells in self.sections.borrow().iter() {
+            sync_lines(&cells.borrow());
+        }
         fit(&self.window, &self.wrapping.borrow());
     }
 }
@@ -192,13 +238,58 @@ fn fit(window: &ScrolledWindow, wrapping: &[Wrapping]) {
     }
 }
 
-/// A titled box. Controls in it are children of `boxed`.
+/// A section's rows, shared with its page.
+type Cells = Rc<RefCell<Vec<Cell>>>;
+
+/// One row of a section, with the line above it (none above the first).
+struct Cell {
+    line: Option<StaticLine>,
+    /// Shown while the row is (None: always).
+    probe: Option<Box<dyn WxWidget>>,
+    sizer: BoxSizer,
+}
+
+/// A line above each shown row except the first shown.
+fn sync_lines(cells: &[Cell]) {
+    let mut any_before = false;
+    for c in cells {
+        let visible = c.probe.as_ref().is_none_or(|p| p.is_shown());
+        if let Some(l) = &c.line {
+            shown(l, visible && any_before);
+        }
+        any_before |= visible;
+    }
+}
+
+/// A box of rows under a title. Controls in it are children of `boxed`. Each row sits in a
+/// cell of its own, with a hairline between cells; help text is attached to the row above.
+#[derive(Clone)]
 pub struct Section {
-    pub boxed: StaticBox,
+    pub boxed: Panel,
     pub rows: BoxSizer,
+    cells: Cells,
 }
 
 impl Section {
+    /// Starts a row, shown while `probe` is.
+    fn cell(&self, probe: Option<Box<dyn WxWidget>>) -> BoxSizer {
+        let mut cells = self.cells.borrow_mut();
+        let line = (!cells.is_empty()).then(|| {
+            let l = StaticLine::builder(&self.boxed).build();
+            self.rows.add(&l, 0, SizerFlag::Expand, 0);
+            l
+        });
+        let sizer = BoxSizer::builder(Orientation::Vertical).build();
+        self.rows.add_sizer(
+            &sizer,
+            0,
+            SizerFlag::Expand | SizerFlag::Top | SizerFlag::Bottom,
+            CELL_PAD,
+        );
+        cells.push(Cell { line, probe, sizer });
+        sizer
+    }
+
     /// A row: a label on the left, then `right` (a sizer of controls) pushed to the right.
     pub fn row(&self, label: &str, right: &BoxSizer) -> (BoxSizer, StaticText) {
         let row = BoxSizer::builder(Orientation::Horizontal).build();
@@ -206,25 +297,37 @@ impl Section {
         row.add(&l, 0, SizerFlag::AlignCenterVertical, 0);
         row.add_stretch_spacer(1);
         row.add_sizer(right, 0, SizerFlag::AlignCenterVertical, 0);
-        self.rows
-            .add_sizer(&row, 0, SizerFlag::Expand | SizerFlag::Top | SizerFlag::Bottom, GAP / 2);
+        self.cell(Some(Box::new(l))).add_sizer(&row, 0, SizerFlag::Expand, 0);
         (row, l)
     }
 
-    pub fn add(&self, w: &impl WxWidget) {
-        self.rows
-            .add(w, 0, SizerFlag::Expand | SizerFlag::Top | SizerFlag::Bottom, GAP / 2);
+    /// A row of its own (hidden with `w`).
+    pub fn add(&self, w: &(impl WxWidget + Clone + 'static)) {
+        self.cell(Some(Box::new(w.clone()))).add(w, 0, SizerFlag::Expand, 0);
     }
 
+    /// A row of its own, always shown.
     pub fn add_sizer(&self, s: &BoxSizer) {
-        self.rows
-            .add_sizer(s, 0, SizerFlag::Expand | SizerFlag::Top | SizerFlag::Bottom, GAP / 2);
+        self.cell(None).add_sizer(s, 0, SizerFlag::Expand, 0);
     }
 
-    pub fn line(&self) {
-        let l = StaticLine::builder(&self.boxed).build();
-        self.rows
-            .add(&l, 0, SizerFlag::Expand | SizerFlag::Top | SizerFlag::Bottom, GAP / 2);
+    /// A row whose controls are in `s`, shown while `probe` is.
+    pub fn add_sizer_with(&self, s: &BoxSizer, probe: &(impl WxWidget + Clone + 'static)) {
+        self.cell(Some(Box::new(probe.clone())))
+            .add_sizer(s, 0, SizerFlag::Expand, 0);
+    }
+
+    /// Text (help, a status) under the row above, in the same cell.
+    pub fn attach(&self, w: &impl WxWidget) {
+        let last = self.cells.borrow().last().map(|c| c.sizer);
+        match last {
+            Some(s) => {
+                s.add(w, 0, SizerFlag::Expand | SizerFlag::Top, 4);
+            }
+            None => {
+                self.cell(None).add(w, 0, SizerFlag::Expand, 0);
+            }
+        }
     }
 }
 
