@@ -1,0 +1,111 @@
+// Dygma Auto-Mouse Helper settings. The app keeps this file up to date when you change a
+// setting in its window, and picks up edits made here within a moment. Comments you add
+// are not kept: the app rewrites the file in this form.
+//
+// JSON5: JSON with comments and trailing commas allowed. Every setting is optional; one
+// that is missing or can't be used keeps its default, and the app's window lists why.
+{
+  "general": {
+    // Show the helper's icon in the menu bar. The ring in its middle fills with green while the
+    // Auto-Mouse Layer is on.
+    "showMenuBarIcon": false,
+    // Show the helper in the Dock and the app switcher while it runs.
+    "showInDock": true,
+    // Start the helper when you log in.
+    "startAtLogin": false,
+    // A keyboard shortcut that pauses and resumes the helper from anywhere (null: none).
+    // "key" is a key name or macOS key code; "modifiers" any of "Control", "Option",
+    // "Shift" and "Command". F-keys work without modifiers.
+    "pauseShortcut": { "key": "P", "modifiers": ["Control", "Option", "Command"] },  // ⌃⌥⌘P
+  },
+
+  "keyboard": {
+    // USB vendor ID of the keyboard (0x1234). Dygma's is 13807 (0x35ef).
+    "vendorId": 4660,
+    // USB product IDs to look for (0x0001, 0x0002, 0x0003). The Defy's are 16 (wired) and 18 (wireless).
+    "productIds": [1, 2, 3],
+    // The Auto-Mouse Layer, counted from 0 as the keyboard does (Bazecor counts from 1, so
+    // this is Bazecor's layer 4).
+    "autoMouseLayer": 3,
+    // Apps that need the keyboard's connection; the helper lets go while one runs.
+    "pauseWhileRunning": ["a.b", "c \"quoted\" ü"],
+  },
+
+  "trackballs": {
+    // The mice and trackballs whose movement turns on the Auto-Mouse Layer, and that can
+    // scroll. Each one's scrollButton (null: none) is for Drag Scroll while held and Toggle
+    // Scroll when tapped. An ordinary mouse button (usagePage 9) stops clicking; the left
+    // and right buttons can't be used.
+    "devices": [
+      {
+        "vendorId": 1, "productId": 2,  // 0001:0002
+        "name": "Ball \"X\" // not a comment",
+        "scrollButton": { "usagePage": 9, "usage": 4 },  // Button 4 (usually Back)
+      },
+      {
+        "vendorId": 3, "productId": 4,  // 0003:0004
+        "name": "",
+        "scrollButton": null,
+      },
+      {
+        "vendorId": 5, "productId": 6,  // 0005:0006
+        "name": "Odd",
+        "scrollButton": { "usagePage": 65287, "usage": 9 },  // Vendor button (page 0xff07, usage 9)
+      },
+    ],
+    // Toggle Scroll: tap a scroll button to stay in Scroll Mode until the next press of a
+    // scroll button or a scroll key.
+    "tapToToggleScroll": false,
+    // A press shorter than this many milliseconds...
+    "tapMaxMs": 180,
+    // ...with at most this much ball movement counts as a tap.
+    "tapMaxMotion": 4,
+  },
+
+  "layer": {
+    // Ball movement (|x| + |y|, in device counts) that switches to the layer...
+    "activationThreshold": 25,
+    // ...within this many milliseconds. Smaller bumps of the ball are ignored.
+    "activationWindowMs": 300.5,
+    // The idle timeout: leave the layer after this many milliseconds without ball
+    // movement or clicks.
+    "idleTimeoutMs": 1200,
+  },
+
+  "scroll": {
+    // The scroll key: Drag Scroll while held, Toggle Scroll when tapped. A key name such
+    // as "F20" or "Page Down", a macOS key code (0-127), or null for none. F13 to F20 type
+    // nothing on a Mac. The helper swallows the key, so apps never see it.
+    "key": "A",
+    // Keys that scroll in one direction only, instead of or as well as "key" (null: none).
+    "verticalKey": "Quote (')",
+    "horizontalKey": 52,  // Key code 52
+    // What horizontalKey scrolls with: "sideways" (rolling the ball sideways),
+    // "upMovesLeft" (rolling it up moves the page left, down moves it right) or
+    // "upMovesRight". With either of the last two, invertX doesn't apply to it.
+    "horizontalKeyRolling": "upMovesRight",
+    // Up and down: pixels scrolled per count of ball movement, and whether to reverse
+    // (false: the content follows the ball, as on a trackpad).
+    "gainY": 0.5,
+    "invertY": true,
+    // Sideways, the same.
+    "gainX": 2.75,
+    "invertX": true,
+    // Toggle Scroll: tap a scroll key to stay in Scroll Mode until the next press of a
+    // scroll key or a scroll button.
+    "tapToToggleScroll": true,
+    // true: the keys use the scroll buttons' tapMaxMs and tapMaxMotion (in "trackballs"),
+    // and the two below are kept the same as those.
+    "sameTapTiming": false,
+    // A press shorter than this many milliseconds...
+    "tapMaxMs": 320.5,
+    // ...with at most this much ball movement counts as a tap.
+    "tapMaxMotion": 7,
+  },
+
+  "log": {
+    // Log every layer change, scroll change and trackball button press to
+    // ~/Library/Logs/dygma-auto-mouse-helper.log.
+    "verbose": true,
+  },
+}

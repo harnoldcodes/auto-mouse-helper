@@ -11,8 +11,9 @@
 # docs/screenshots aren't what its code draws (tools/screenshots.sh), or whose README.md
 # hasn't changed since the previous release (--readme-unchanged: nothing in it needed to).
 #
-# The app is built from the tag's src/ and assets/ with this checkout's install.sh, for
-# both Apple silicon and Intel, and signed with the self-signed certificate install.sh
+# The app is built from the tag's crates/ and assets/ with this checkout's install.sh, for
+# both Apple silicon and Intel (Rust needs both targets: rustup target add
+# x86_64-apple-darwin aarch64-apple-darwin), and signed with the self-signed certificate install.sh
 # keeps in ~/.local/state/dygma-auto-mouse-helper. macOS ties the app's permissions to that
 # certificate, so every release has to be signed with the same one, from the same Mac:
 # with another, everyone who updates grants Input Monitoring and Accessibility again.
@@ -33,7 +34,7 @@ zip_name="Dygma-Auto-Mouse-Helper-$version.zip"
 
 git -C "$here" rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "no tag $tag" >&2; exit 1; }
 git -C "$here" ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || { echo "push $tag first" >&2; exit 1; }
-plist_version=$(git -C "$here" show "$tag:src/Info.plist" | sed -n 's|.*<key>CFBundleShortVersionString</key><string>\(.*\)</string>.*|\1|p')
+plist_version=$(git -C "$here" show "$tag:crates/app/Info.plist" | sed -n 's|.*<key>CFBundleShortVersionString</key><string>\(.*\)</string>.*|\1|p')
 [[ "$plist_version" == "$version" ]] || { echo "$tag's Info.plist says $plist_version" >&2; exit 1; }
 
 prev=$(git -C "$here" describe --tags --abbrev=0 "$tag^" 2>/dev/null || true)
@@ -49,7 +50,7 @@ git -C "$here" archive "$tag" | tar -x -C "$tmp/tree"
 if [[ -x "$tmp/tree/tools/screenshots.sh" ]]; then
   "$tmp/tree/tools/screenshots.sh" --check || { echo "(in $tag)" >&2; exit 1; }
 fi
-git -C "$here" archive "$tag" src assets | tar -x -C "$tmp/src"
+git -C "$here" archive "$tag" crates assets Cargo.toml Cargo.lock | tar -x -C "$tmp/src"
 cp "$here/install.sh" "$tmp/src/"
 "$tmp/src/install.sh" --build-only --universal
 app="$tmp/src/build/Dygma Auto-Mouse Helper.app"

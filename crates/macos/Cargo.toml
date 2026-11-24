@@ -1,0 +1,44 @@
+[package]
+name = "helper-macos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The macOS APIs Dygma Auto-Mouse Helper uses, as small safe wrappers"
+
+[dependencies]
+helper-core = { path = "../core" }
+libc = "0.2.191"
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "block2",
+  "NSAppleEventDescriptor",
+  "NSAppleEventManager",
+  "NSArray",
+  "NSBundle",
+  "NSDictionary",
+  "NSDistributedNotificationCenter",
+  "NSEnumerator",
+  "NSError",
+  "NSNotification",
+  "NSObject",
+  "NSOperation",
+  "NSString",
+  "NSURL",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "block2",
+  "libc",
+  "NSApplication",
+  "NSResponder",
+  "NSRunningApplication",
+  "NSWorkspace",
+] }
+objc2-service-management = { version = "0.3.2", default-features = false, features = [
+  "std",
+  "objc2",
+  "objc2-foundation",
+  "SMAppService",
+] }

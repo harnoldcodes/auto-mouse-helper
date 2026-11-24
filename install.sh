@@ -43,8 +43,16 @@ if (( $(sw_vers -productVersion | cut -d. -f1) < 13 )); then
   echo "Dygma Auto-Mouse Helper needs macOS 13 (Ventura) or later" >&2
   exit 1
 fi
-if ! xcrun --find swiftc >/dev/null 2>&1; then
-  echo "Swift isn't installed. Install Apple's Command Line Tools with: xcode-select --install" >&2
+if ! xcrun --find clang++ >/dev/null 2>&1; then
+  echo "Apple's Command Line Tools aren't installed. Install them with: xcode-select --install" >&2
+  exit 1
+fi
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Rust isn't installed. Install it with Homebrew (brew install rust) or from https://rustup.rs" >&2
+  exit 1
+fi
+if ! command -v cmake >/dev/null 2>&1; then
+  echo "CMake isn't installed (the window's toolkit, wxWidgets, is built with it): brew install cmake" >&2
   exit 1
 fi
 
@@ -136,26 +144,36 @@ security unlock-keychain -p "$(<"$pwfile")" "$kc"
 cert=$(security find-certificate -c "$cn" -Z "$kc" | sed -n 's/^SHA-1 hash: //p')
 
 # --- Build -----------------------------------------------------------------------------
+# Rust, with the window drawn by wxWidgets (through wxDragon). The first build downloads
+# wxWidgets and builds it, which takes a few minutes; later builds reuse it (in ./target).
 echo "==> building"
 new="$tmp/$bundle"
 mkdir -p "$new/Contents/MacOS"
-archs=("$(uname -m)")
-if ((universal)); then archs=(arm64 x86_64); fi
+export MACOSX_DEPLOYMENT_TARGET=13.0
+targets=()
+case "$(uname -m)" in arm64) targets=(aarch64-apple-darwin) ;; *) targets=(x86_64-apple-darwin) ;; esac
+if ((universal)); then
+  targets=(aarch64-apple-darwin x86_64-apple-darwin)
+  for t in "${targets[@]}"; do
+    if [[ ! -d "$(rustc --print sysroot)/lib/rustlib/$t" ]]; then
+      echo "Rust can't build for $t here. With rustup: rustup target add $t" >&2
+      exit 1
+    fi
+  done
+fi
 bins=()
-for arch in "${archs[@]}"; do
-  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macos13.0" \
-    -framework AppKit -framework Carbon -framework SwiftUI -framework IOKit -framework CoreGraphics -framework ServiceManagement \
-    "$here"/src/*.swift -o "$tmp/$name-$arch"
-  bins+=("$tmp/$name-$arch")
+for t in "${targets[@]}"; do
+  cargo build --release --locked --manifest-path "$here/Cargo.toml" -p "$name" --target "$t"
+  bins+=("$here/target/$t/release/$name")
 done
 lipo -create "${bins[@]}" -output "$new/Contents/MacOS/$name"
-cp "$here/src/Info.plist" "$new/Contents/Info.plist"
+cp "$here/crates/app/Info.plist" "$new/Contents/Info.plist"
 # A build from a git checkout is a dev build: stamp its version with the commit. (Releases
 # are built from an export of the tag, which has no .git.)
 version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$new/Contents/Info.plist")
 if git -C "$here" rev-parse --git-dir >/dev/null 2>&1; then
   version="$version-dev+$(git -C "$here" rev-parse --short HEAD)"
-  if [[ -n "$(git -C "$here" status --porcelain -- src assets)" ]]; then version="$version.dirty"; fi
+  if [[ -n "$(git -C "$here" status --porcelain -- crates assets Cargo.toml Cargo.lock)" ]]; then version="$version.dirty"; fi
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$new/Contents/Info.plist"
 fi
 echo "==> version $version"

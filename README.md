@@ -37,7 +37,7 @@ cd dygma-auto-mouse-helper
 ./uninstall.sh           # remove it; --purge also deletes the settings, certificate, log and permissions
 ```
 
-- Needs Apple's Command Line Tools (`xcode-select --install`).
+- Needs Apple's Command Line Tools (`xcode-select --install`), Rust (`brew install rust`, or [rustup](https://rustup.rs)) and CMake (`brew install cmake`). The first build also downloads and builds wxWidgets, which takes a few minutes.
 - A dev build's version names its commit, such as `0.1.0-dev+dcbd184` (`.dirty` with uncommitted changes). The menu and the General tab mark it.
 - With the Homebrew release installed, the dev build takes its place in `/Applications`, so there's one copy and your permissions carry over. Otherwise it goes in `~/Applications`.
 - It's signed with a certificate made on your Mac the first time, kept in `~/.local/state/dygma-auto-mouse-helper/`, so later builds keep their permissions.
@@ -137,6 +137,7 @@ If you change the scroll key later, every Defy key that sent the old one is chan
 
 ## Architecture
 
+- **The app** is Rust: `crates/core` holds the settings, key tables and keymap decoding (no UI, no macOS calls), `crates/macos` wraps the macOS APIs, and `crates/app` is the menu bar app, with its settings window drawn by [wxDragon](https://github.com/AllenDang/wxDragon) (wxWidgets, native AppKit controls).
 - **The trackball** is read directly (IOKit HID), so the app sees movement before macOS turns it into pointer motion, and buttons macOS ignores.
 - **The Auto-Mouse Layer** turns on and off with `layer.activate` and `layer.deactivate` over Dygma's Focus API ([command reference](https://github.com/Dygmalab/Bazecor/blob/development/FOCUS_API.md)), on the USB serial port Bazecor also uses. The layer editor uses `keymap.custom`. Bazecor can also send Focus commands over Bluetooth, in HID reports, which it calls experimental; this app doesn't yet.
 - **Scroll Mode** detaches the pointer from the ball and sends pixel scroll events with trackpad-style phases, so apps scroll smoothly in both directions at once.
@@ -151,14 +152,14 @@ tools/screenshots.sh --check     # the README's screenshots match what the code 
 ./install.sh --build-only        # signed app in ./build, nothing installed
 ```
 
-- `tests/run.sh` checks the settings file and the keymap decoding. Given a Defy's `keymap.custom` and `superkeys.map` as JSON, it also checks that every key on that keyboard decodes.
+- `tests/run.sh` runs `cargo test` for every crate: the settings file, the keymap decoding and the Focus connection (against a pseudo-terminal). Given a Defy's `keymap.custom` and `superkeys.map` as JSON, it also checks that every key on that keyboard decodes.
 - `tools/screenshots.sh` redraws the screenshots, light and dark, from a made-up keymap, layer names and devices.
 
 ## Releasing
 
-1. Bump the version in `src/Info.plist`, update this README, run `tools/screenshots.sh`, and commit.
+1. Bump the version in `crates/app/Info.plist` and `Cargo.toml`, update this README, run `tools/screenshots.sh`, and commit.
 2. Tag `vX.Y.Z` and push the tag.
-3. Run `tools/release.sh vX.Y.Z [notes.md]`. It builds and signs the app from the tag, publishes the GitHub release and updates the cask. Then commit and push the cask.
+3. Run `tools/release.sh vX.Y.Z [notes.md]`. It builds and signs the app from the tag (for Intel too, so Rust needs `rustup target add x86_64-apple-darwin`), publishes the GitHub release and updates the cask. Then commit and push the cask.
 
 `release.sh` refuses a tag whose screenshots aren't what its code draws, or whose README hasn't changed since the last release (`--readme-unchanged` if nothing in it needed to).
 

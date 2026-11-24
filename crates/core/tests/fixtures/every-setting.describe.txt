@@ -1,0 +1,6 @@
+general: menu bar icon false, Dock true, start at login false, pause shortcut ⌃⌥⌘P
+keyboard: 1234:0001/0002/0003, layer 3, pause while running ["a.b", "c \"quoted\" ü"]
+trackballs: Ball "X" // not a comment (0001:0002, scroll button: Button 4 (usually Back)), ? (0003:0004, scroll button: none), Odd (0005:0006, scroll button: Vendor button (page 0xff07, usage 9)), Toggle Scroll false (< 180 ms, motion <= 4)
+layer: threshold 25, window 300 ms, idle 1200 ms
+scroll: key A, up/down key Quote ('), sideways key Key code 52 (upMovesRight), gain 2.75/0.5, invert true/true, Toggle Scroll true (< 320 ms, motion <= 7)
+log: verbose true
