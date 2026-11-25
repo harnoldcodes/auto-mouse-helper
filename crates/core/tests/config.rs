@@ -69,7 +69,7 @@ fn every_setting() -> AppConfig {
 
 #[test]
 fn defaults_render_as_the_swift_app_did() {
-    // config.example.json5 is the Swift app's --print-default-config.
+    // config.example.json5 is the app's --print-default-config.
     let example = include_str!("../../../config.example.json5");
     assert_eq!(render_config(&AppConfig::default()), example);
 }
@@ -453,7 +453,7 @@ fn describe_defaults() {
         describe_config(&AppConfig::default()),
         vec![
             "general: menu bar icon true, Dock false, start at login true, pause shortcut none",
-            "keyboard: 35ef:0010/0012, layer 8, pause while running [\"com.dygmalab.bazecor\"]",
+            "keyboard: Dygma Defy 35ef:0010/0012, layer 8, pause while running [\"com.dygmalab.bazecor\"]",
             "trackballs: Kensington Slimblade (047d:2041, scroll button: Slimblade top-right button), Toggle Scroll true (< 250 ms, motion <= 10)",
             "layer: threshold 10, window 250 ms, idle 400 ms",
             "scroll: key F20, up/down key None, sideways key None (sideways), gain 3.0/3.0, invert false/false, Toggle Scroll true (< 250 ms, motion <= 10) (same timing)",

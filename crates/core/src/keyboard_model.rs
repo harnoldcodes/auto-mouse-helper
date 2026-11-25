@@ -356,6 +356,19 @@ impl KeyboardModel {
         Some(Command::new("keymap.custom", 5.0))
     }
 
+    /// Forgets the keymap and any edits, with `message` saying why (another keyboard was
+    /// chosen, or this one's keymap can't be read). `failed` colours the message as a problem.
+    pub fn forget(&mut self, message: &str, failed: bool) {
+        self.keymap.clear();
+        self.superkeys.clear();
+        self.layer_names.clear();
+        self.pending.clear();
+        self.followed_from.clear();
+        self.waiting_follows.clear();
+        self.step = Step::Idle;
+        self.finish(failed, message.into());
+    }
+
     /// Writes the pending edits: backs up the whole keymap, writes it with only the edited
     /// keys changed, reads it back and checks. Returns the first command, or None when there
     /// is nothing to do or the backup failed.

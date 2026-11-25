@@ -6,7 +6,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use helper_core::config::{AppConfig, DeviceRef, Modifiers, ScrollKeyRole, Shortcut, SidewaysRolling, TapSource};
+use helper_core::config::{
+    AppConfig, DeviceRef, KeyboardMaker, Modifiers, ScrollKeyRole, Shortcut, SidewaysRolling, TapSource,
+    KNOWN_KEYBOARDS,
+};
 use helper_core::keys::{key_info, key_name, KeyGroup};
 use helper_macos::focus::FocusStatus;
 use helper_macos::system;
@@ -239,6 +242,8 @@ struct Banners {
     trackball_title: Text,
     trackball_body: Text,
     no_keyboard: Banner,
+    no_keyboard_title: Text,
+    no_keyboard_body: Text,
     warning: Banner,
     warning_title: Text,
     warning_lines: Text,
@@ -329,17 +334,8 @@ impl Banners {
         add(&trackball);
 
         let no_keyboard = Banner::new(root, "⌁", secondary(), faded(grey(), 0.12), Some(faded(grey(), 0.3)));
-        no_keyboard.text("No Dygma keyboard connected", true, None);
-        wrap(
-      no_keyboard.text(
-        "Connect your Defy by USB (a wireless Defy through its Neuron). Until then the helper can't switch the keyboard \
-         to the Auto-Mouse Layer; Drag Scroll and Toggle Scroll with a trackball button still work. A Defy on Bluetooth \
-         only can't be told to switch layers.",
-        false,
-        Some(secondary()),
-      ),
-      100,
-    );
+        let no_keyboard_title = no_keyboard.text("", true, None);
+        let no_keyboard_body = wrap(no_keyboard.text("", false, Some(secondary())), 100);
         add(&no_keyboard);
 
         let warning = Banner::new(
@@ -372,6 +368,8 @@ impl Banners {
             trackball_title,
             trackball_body,
             no_keyboard,
+            no_keyboard_title,
+            no_keyboard_body,
             warning,
             warning_title,
             warning_lines,
@@ -456,10 +454,29 @@ impl Banners {
             changed |= c;
         }
 
-        changed |= shown(
-            &self.no_keyboard.panel,
-            matches!(a.focus_status, FocusStatus::NotFound) && a.paused_by.is_none(),
-        );
+        let no_keyboard = matches!(a.focus_status, FocusStatus::NotFound) && a.paused_by.is_none();
+        changed |= shown(&self.no_keyboard.panel, no_keyboard);
+        if no_keyboard {
+            let cfg = a.store.config();
+            changed |= self
+                .no_keyboard_title
+                .set(&format!("No {} connected", cfg.keyboard_name()));
+            let body = match cfg.keyboard_maker() {
+                KeyboardMaker::Dygma => {
+                    "Connect your Defy by USB (a wireless Defy through its Neuron). Until then the helper can't switch \
+                     the keyboard to the Auto-Mouse Layer; Drag Scroll and Toggle Scroll with a trackball button still \
+                     work. A Defy on Bluetooth only can't be told to switch layers."
+                }
+                KeyboardMaker::Zsa => {
+                    "Connect it by USB. Until then the helper can't switch the keyboard to the Auto-Mouse Layer; Drag \
+                     Scroll and Toggle Scroll with a trackball button still work. The keyboard needs firmware built by \
+                     Oryx, which includes the connection the helper uses."
+                }
+            };
+            let c = self.no_keyboard_body.set(body);
+            rewrap(&self.no_keyboard_body, c, &self.wrapping);
+            changed |= c;
+        }
 
         let warnings = a.store.warnings();
         changed |= shown(&self.warning.panel, !warnings.is_empty());
@@ -489,6 +506,7 @@ impl Banners {
 
 struct GeneralTab {
     page: Page,
+    keyboard_choice: Choice,
     keyboard: Text,
     trackballs: Text,
     layer: Text,
@@ -513,8 +531,19 @@ impl GeneralTab {
         let page = Page::new(nb);
 
         let s = page.section("Status");
+        let keyboard_choice = Choice::builder(&s.boxed).build();
+        for k in KNOWN_KEYBOARDS {
+            keyboard_choice.append(k.name);
+        }
+        keyboard_choice.on_selection_changed(|e| {
+            if let Some(i) = e.get_selection() {
+                act(move |a| a.edit(|c| c.set_known_keyboard(i as usize)));
+            }
+        });
         let keyboard = Text::new(&s.boxed, "");
-        s.row("Keyboard", &hbox!(0; &keyboard.w));
+        let row = hbox!(10; &keyboard_choice);
+        row.add(&keyboard.w, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, 10);
+        s.row("Keyboard", &row);
         let trackballs = Text::new(&s.boxed, "");
         s.row("Trackballs", &hbox!(0; &trackballs.w));
         let layer = Text::new(&s.boxed, "");
@@ -602,6 +631,7 @@ impl GeneralTab {
 
         GeneralTab {
             page,
+            keyboard_choice,
             keyboard,
             trackballs,
             layer,
@@ -637,6 +667,35 @@ impl GeneralTab {
         };
         changed |= self.keyboard.set(&keyboard);
         self.keyboard.colour(if open { primary() } else { secondary() });
+        // A keyboard set up only in the settings file is listed by its IDs, last.
+        let known = c.known_keyboard();
+        let custom = format!(
+            "{:04x}:{} (settings file)",
+            c.keyboard_vendor_id,
+            c.keyboard_product_ids
+                .iter()
+                .map(|p| format!("{p:04x}"))
+                .collect::<Vec<_>>()
+                .join("/")
+        );
+        let want = KNOWN_KEYBOARDS.len() + usize::from(known.is_none());
+        if self.keyboard_choice.get_count() as usize != want
+            || (known.is_none()
+                && self.keyboard_choice.get_string(KNOWN_KEYBOARDS.len() as u32).as_deref() != Some(custom.as_str()))
+        {
+            self.keyboard_choice.clear();
+            for k in KNOWN_KEYBOARDS {
+                self.keyboard_choice.append(k.name);
+            }
+            if known.is_none() {
+                self.keyboard_choice.append(&custom);
+            }
+            changed = true;
+        }
+        let index = known.unwrap_or(KNOWN_KEYBOARDS.len()) as u32;
+        if self.keyboard_choice.get_selection() != Some(index) {
+            self.keyboard_choice.set_selection(index);
+        }
         let held = a.devices.held(c);
         changed |= self.trackballs.set(&trackball_text(a));
         self.trackballs

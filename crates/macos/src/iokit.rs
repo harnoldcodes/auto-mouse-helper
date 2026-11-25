@@ -25,11 +25,22 @@ pub(crate) const GENERAL_INTEREST: &[u8] = b"IOGeneralInterest\0";
 pub(crate) const ITERATE_PARENTS_RECURSIVELY: IOOptionBits = 1 | 2;
 /// kIOHIDOptionsTypeNone.
 pub(crate) const HID_OPTIONS_NONE: IOOptionBits = 0;
+/// kIOHIDReportTypeOutput.
+pub(crate) const HID_REPORT_TYPE_OUTPUT: u32 = 1;
 
 pub(crate) type IOHIDDeviceCallback =
     extern "C" fn(context: *mut c_void, result: IOReturn, sender: *mut c_void, device: IOHIDDeviceRef);
 pub(crate) type IOHIDValueCallback =
     extern "C" fn(context: *mut c_void, result: IOReturn, sender: *mut c_void, value: IOHIDValueRef);
+pub(crate) type IOHIDReportCallback = extern "C" fn(
+    context: *mut c_void,
+    result: IOReturn,
+    sender: *mut c_void,
+    report_type: u32,
+    report_id: u32,
+    report: *mut u8,
+    report_length: isize,
+);
 pub(crate) type IOServiceInterestCallback =
     extern "C" fn(refcon: *mut c_void, service: IoObject, message_type: u32, argument: *mut c_void);
 
@@ -100,6 +111,20 @@ extern "C" {
     pub(crate) fn IOHIDDeviceGetProperty(device: IOHIDDeviceRef, key: CFStringRef) -> CFTypeRef;
     pub(crate) fn IOHIDDeviceOpen(device: IOHIDDeviceRef, options: IOOptionBits) -> IOReturn;
     pub(crate) fn IOHIDDeviceGetService(device: IOHIDDeviceRef) -> IoObject;
+    pub(crate) fn IOHIDDeviceRegisterInputReportCallback(
+        device: IOHIDDeviceRef,
+        report: *mut u8,
+        report_length: isize,
+        callback: Option<IOHIDReportCallback>,
+        context: *mut c_void,
+    );
+    pub(crate) fn IOHIDDeviceSetReport(
+        device: IOHIDDeviceRef,
+        report_type: u32,
+        report_id: isize,
+        report: *const u8,
+        report_length: isize,
+    ) -> IOReturn;
 
     pub(crate) fn IOHIDValueGetElement(value: IOHIDValueRef) -> IOHIDElementRef;
     pub(crate) fn IOHIDValueGetIntegerValue(value: IOHIDValueRef) -> isize;

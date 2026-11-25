@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use helper_core::config::{describe_config, AppConfig, Modifiers, ScrollKeyRole};
+use helper_core::config::{describe_config, AppConfig, KeyboardMaker, Modifiers, ScrollKeyRole};
 use helper_core::keyboard_model::KeyboardModel;
 use helper_core::log::{self, log};
 use helper_core::store::{ConfigStore, Watcher};
@@ -17,10 +17,12 @@ use helper_macos::event_tap::{EventTap, TapAction, TapEvent, TapKind};
 use helper_macos::focus::Focus;
 use helper_macos::hid::{self, HidEvent};
 use helper_macos::hotkey::{HotKey, EVENT_HOT_KEY_EXISTS_ERR};
+use helper_macos::oryx::{Oryx, OryxEvent};
 use helper_macos::system::{self, AppWatcher, Observer};
 
 use crate::devices::Devices;
 use crate::engine::{Axes, Engine, ScrollState};
+use crate::link::KeyboardLink;
 use crate::mainq::{self, Timer};
 use crate::status_item::{Badge, Entry, Icon, StatusItem};
 use crate::ui::SettingsWindow;
@@ -124,7 +126,8 @@ enum IconState {
 pub struct App {
     pub args: Args,
     pub store: ConfigStore,
-    pub focus: Focus,
+    /// The keyboard: a Dygma one over Focus or a ZSA one over Oryx (see link.rs).
+    pub link: KeyboardLink,
     pub focus_status: FocusStatus,
     pub engine: Engine,
     pub devices: Devices,
@@ -199,10 +202,7 @@ impl App {
             mainq::run_on_main(|| act(|a| a.store.file_event()))
         }));
         let cfg = app.store.config().clone();
-        app.focus.configure(
-            cfg.keyboard_vendor_id as u32,
-            cfg.keyboard_product_ids.iter().map(|&p| p as u32).collect(),
-        );
+        app.link.configure(&cfg);
         APP.with(|cell| *cell.borrow_mut() = Some(app));
         act(|a| a.finish_launching());
     }
@@ -216,8 +216,14 @@ impl App {
         let mut store = ConfigStore::new(path);
         store.load();
 
-        let focus = Focus::new(Box::new(|s| {
-            mainq::run_on_main(move || act(move |a| a.focus_status_changed(s)))
+        let focus = Focus::new(Box::new(|_| {
+            mainq::run_on_main(|| act(|a| a.keyboard_status_changed()))
+        }));
+        // Its events arrive on the main thread, maybe while the app is busy: handle them after.
+        let oryx = Oryx::new(Box::new(|e| match e {
+            OryxEvent::Status(_) => mainq::defer(|| act(|a| a.keyboard_status_changed())),
+            OryxEvent::Layer(l) => mainq::defer(move || act(move |a| a.keyboard_layer(l))),
+            OryxEvent::Key { .. } => mainq::defer(|| act(|a| a.engine.activity())),
         }));
         let engine = Engine::new(Box::new(|| {
             mainq::defer(|| {
@@ -238,7 +244,7 @@ impl App {
         App {
             args,
             store,
-            focus,
+            link: KeyboardLink::new(focus, oryx),
             focus_status: FocusStatus::NotFound,
             engine,
             devices: Devices::new(),
@@ -317,9 +323,9 @@ impl App {
 
     /// Quit: let go of the layer, save, and make sure the keyboard got the last command.
     pub fn will_terminate(&mut self) {
-        self.engine.stop_all("quit", self.store.config(), &self.focus);
+        self.engine.stop_all("quit", self.store.config(), &self.link);
         self.store.flush();
-        self.focus.wait_for_pending();
+        self.link.wait_for_pending();
         log("quit");
         log::flush();
     }
@@ -335,7 +341,7 @@ impl App {
     fn tick(&mut self) {
         self.ticks += 1;
         let cfg = self.store.config().clone();
-        self.engine.tick(&cfg, &self.focus);
+        self.engine.tick(&cfg, &self.link);
         if let Some((old, new)) = self.store.tick(Instant::now()) {
             self.config_changed(&old, &new);
         }
@@ -378,7 +384,12 @@ impl App {
 
     // MARK: keyboard port
 
-    fn focus_status_changed(&mut self, s: FocusStatus) {
+    /// The chosen keyboard's connection opened, closed or paused.
+    fn keyboard_status_changed(&mut self) {
+        let s = self.link.status();
+        if s == self.focus_status {
+            return;
+        }
         self.focus_status = s.clone();
         if matches!(s, FocusStatus::Open(_)) {
             // A scroll key changed while the keymap couldn't be read: look now.
@@ -387,6 +398,14 @@ impl App {
             }
         } else {
             self.engine.port_closed();
+            self.link.port_closed();
+        }
+    }
+
+    /// A ZSA keyboard reported its highest layer.
+    fn keyboard_layer(&mut self, layer: u8) {
+        if self.link.layer_reported(layer) {
+            self.engine.keyboard_left_layer(layer);
         }
     }
 
@@ -512,7 +531,12 @@ impl App {
     }
 
     fn config_changed(&mut self, old: &AppConfig, new: &AppConfig) {
-        self.engine.config_changed(old, new, &self.focus);
+        self.engine.config_changed(old, new, &self.link);
+        if old.keyboard_vendor_id != new.keyboard_vendor_id || old.keyboard_product_ids != new.keyboard_product_ids {
+            // Another keyboard: the keymap read from the last one doesn't apply.
+            self.keyboard.forget("", false);
+            self.keyboard_status_changed();
+        }
         if old.show_menu_bar_icon != new.show_menu_bar_icon || old.show_in_dock != new.show_in_dock {
             self.apply_appearance();
         }
@@ -526,7 +550,7 @@ impl App {
             self.apply_shortcut();
         }
         // Keys on the Defy that send a scroll key follow it to its new key (written on request).
-        if !self.discarding {
+        if !self.discarding && self.link.maker() == KeyboardMaker::Dygma {
             for r in ScrollKeyRole::ALL {
                 if r.get(old) != r.get(new) {
                     if let Some(cmd) = self.keyboard.follow(r, r.get(old), r.get(new)) {
@@ -588,7 +612,7 @@ impl App {
 
     pub fn set_user_paused(&mut self, p: bool) {
         let cfg = self.store.config().clone();
-        self.engine.set_user_paused(p, &cfg, &self.focus);
+        self.engine.set_user_paused(p, &cfg, &self.link);
     }
 
     // MARK: apps that need the keyboard
@@ -608,7 +632,7 @@ impl App {
         }
         let cfg = self.store.config().clone();
         self.engine
-            .set_external_pause(name.is_some(), name.as_deref().unwrap_or(""), &cfg, &self.focus);
+            .set_external_pause(name.is_some(), name.as_deref().unwrap_or(""), &cfg, &self.link);
     }
 
     // MARK: appearance
@@ -675,7 +699,7 @@ impl App {
                     n => format!("Other apps have {n} of your trackballs to themselves (open Settings)"),
                 }
             }
-            IconState::NoKeyboard => "No Dygma keyboard connected by USB".into(),
+            IconState::NoKeyboard => format!("No {} connected by USB", self.store.config().keyboard_name()),
             IconState::Idle => "Ready".into(),
             IconState::AutoMouseLayer => "Auto-Mouse Layer on".into(),
             IconState::DragScroll => "Drag Scroll".into(),
@@ -750,10 +774,13 @@ impl App {
         self.store.flush();
     }
 
-    // MARK: keyboard keymap (KeyboardModel over the Focus port)
+    // MARK: keyboard keymap (KeyboardModel over the Focus port; Dygma keyboards only)
 
     /// Reads the keymap from the keyboard (keymap.custom, then superkeys.map).
     pub fn read_keyboard(&mut self) {
+        if self.link.maker() == KeyboardMaker::Zsa {
+            return; // a ZSA keyboard's keymap can't be read over Oryx's protocol
+        }
         if let Some(cmd) = self.keyboard.read() {
             self.send_keyboard_command(cmd);
         }
@@ -767,7 +794,7 @@ impl App {
     }
 
     fn send_keyboard_command(&mut self, cmd: helper_core::keyboard_model::Command) {
-        self.focus.query(
+        self.link.focus.query(
             &cmd.text,
             cmd.timeout_secs,
             Box::new(|reply| {
@@ -808,10 +835,10 @@ impl App {
     fn hid(&mut self, e: HidEvent) {
         let cfg = self.store.config().clone();
         match e {
-            HidEvent::Attached(d) => self.devices.attached(d, &cfg, &mut self.engine, &self.focus),
-            HidEvent::Removed(d) => self.devices.removed(&d, &cfg, &mut self.engine, &self.focus),
+            HidEvent::Attached(d) => self.devices.attached(d, &cfg, &mut self.engine, &self.link),
+            HidEvent::Removed(d) => self.devices.removed(&d, &cfg, &mut self.engine, &self.link),
             HidEvent::Message { device, kind } => {
-                self.devices.message(&device, kind, &cfg, &mut self.engine, &self.focus)
+                self.devices.message(&device, kind, &cfg, &mut self.engine, &self.link)
             }
             HidEvent::Input {
                 device,
@@ -828,7 +855,7 @@ impl App {
                     button_type,
                     &cfg,
                     &mut self.engine,
-                    &self.focus,
+                    &self.link,
                 ) {
                     let (key, button) = (l.device, l.button);
                     self.edit(|c| c.set_scroll_button(&key, Some(button)));
@@ -881,7 +908,7 @@ impl App {
                 }
                 if let Some(role) = cfg.scroll_key_role(code as i32) {
                     if !autorepeat {
-                        self.engine.scroll_key(role, down, &cfg, &self.focus);
+                        self.engine.scroll_key(role, down, &cfg, &self.link);
                     }
                     return TapAction::Swallow; // scroll keys never reach apps
                 }

@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use helper_core::config::ScrollKeyRole;
+use helper_core::config::{KeyboardMaker, ScrollKeyRole};
 use helper_core::keyboard_model::FocusStatus;
 use helper_core::keymap::{self, KeyKind, KeyLabel};
 use helper_core::keys::key_name;
@@ -266,6 +266,39 @@ fn draw(dc: &PaintDC, size: Size, d: &Drawn, w: &Panel) {
 
 // MARK: - The tab
 
+/// The Layer tab's opening paragraphs: the lead (bold), what goes on the layer, and where the
+/// keymap comes from.
+fn intro(zsa: bool) -> (&'static str, &'static str, &'static str) {
+    if zsa {
+        (
+            "The Auto-Mouse Layer is the layer your keyboard switches to while you use the trackball:",
+            "when you move the ball, or while you hold a scroll key. Put your mouse clicks on it, so they're under your \
+             fingers whenever the ball is in use: left, right and middle click, back (mouse 4) and forward (mouse 5). \
+             Give the layer its own LED colours in Oryx, and the keyboard's lights show at a glance when it's on.",
+            "The helper switches a ZSA keyboard's layers through Oryx's protocol, the connection Keymapp uses. It can't \
+             read the keymap that way: build the layer in Oryx, flash it, and choose its number below.",
+        )
+    } else {
+        (
+            "The Auto-Mouse Layer is the layer your Defy switches to while you use the trackball:",
+            "when you move the ball, or while you hold a scroll key. Put your mouse clicks on it, so they're under your \
+             fingers whenever the ball is in use: left, right and middle click, back (mouse 4) and forward (mouse 5). \
+             Give the layer its own LED colours in Bazecor, and the keyboard's lights show at a glance when it's on.",
+            "What you see here is your Defy's keymap as it is now, read straight from its Neuron. The helper reads and \
+             writes it with Focus, the same connection Bazecor uses, so what you write here is saved on the keyboard \
+             itself and shows in Bazecor too. Keep Bazecor closed while you use this tab: only one app can use the \
+             connection at a time.",
+        )
+    }
+}
+
+/// The Layer tab's hint before a Dygma keyboard's keymap is read.
+const DYGMA_HOW: &str =
+    "Read Keyboard shows the keyboard's layers here. The Defy has to be connected by USB, with Bazecor closed.";
+/// The Layer tab's hint for a ZSA keyboard, whose keymap can't be read over Oryx's protocol.
+const ZSA_HOW: &str = "The helper can't read a ZSA keyboard's layers: set up the Auto-Mouse Layer in Oryx, then \
+                       choose its number here, counting from 0 (the base layer is 0).";
+
 pub struct LayerTab {
     pub panel: Panel,
     intro: Vec<Text>,
@@ -284,7 +317,13 @@ pub struct LayerTab {
     write: Button,
     not_read: Panel,
     not_read_message: Text,
+    /// The intro's three paragraphs, which name the keyboard's maker and its app.
+    intro_texts: [Text; 3],
+    how: Text,
+    spin_label: Text,
     layer_spin: SpinCtrl,
+    /// The not-read panel is set up for a ZSA keyboard (None: not set up yet).
+    for_zsa: Cell<Option<bool>>,
     /// The layer shown (None: the Auto-Mouse Layer) and the key clicked in it.
     view_layer: Rc<Cell<Option<usize>>>,
     selected: Rc<Cell<Option<usize>>>,
@@ -308,26 +347,13 @@ impl LayerTab {
         let panel = Panel::builder(nb).build();
         let v = BoxSizer::builder(Orientation::Vertical).build();
 
-        let lead = Text::new(
-            &panel,
-            "The Auto-Mouse Layer is the layer your Defy switches to while you use the trackball:",
-        );
+        let (lead_text, rest_text, second_text) = intro(false);
+        let lead = Text::new(&panel, lead_text);
         if let Some(f) = bold_font(&lead.w) {
             lead.w.set_font(&f);
         }
-        let rest = Text::new(
-      &panel,
-      "when you move the ball, or while you hold a scroll key. Put your mouse clicks on it, so they're under your \
-       fingers whenever the ball is in use: left, right and middle click, back (mouse 4) and forward (mouse 5). Give \
-       the layer its own LED colours in Bazecor, and the keyboard's lights show at a glance when it's on.",
-    );
-        let second = Text::new(
-      &panel,
-      "What you see here is your Defy's keymap as it is now, read straight from its Neuron. The helper reads and \
-       writes it with Focus, the same connection Bazecor uses, so what you write here is saved on the keyboard itself \
-       and shows in Bazecor too. Keep Bazecor closed while you use this tab: only one app can use the connection at a \
-       time.",
-    );
+        let rest = Text::new(&panel, rest_text);
+        let second = Text::new(&panel, second_text);
         second.colour(secondary());
         v.add(&lead.w, 0, SizerFlag::Bottom, 2);
         v.add(&rest.w, 0, SizerFlag::Bottom, 8);
@@ -379,10 +405,7 @@ impl LayerTab {
         let not_read = Panel::builder(&panel).build();
         let nv = BoxSizer::builder(Orientation::Vertical).build();
         let not_read_message = Text::new(&not_read, "");
-        let how = Text::new(
-            &not_read,
-            "Read Keyboard shows the keyboard's layers here. The Defy has to be connected by USB, with Bazecor closed.",
-        );
+        let how = Text::new(&not_read, DYGMA_HOW);
         how.colour(secondary());
         let spin_label = Text::new(&not_read, "Auto-Mouse Layer: Bazecor layer");
         let layer_spin = SpinCtrl::builder(&not_read)
@@ -391,7 +414,11 @@ impl LayerTab {
             .build();
         layer_spin.on_value_changed(|e| {
             let n = e.get_value();
-            act(move |a| a.edit(|c| c.auto_mouse_layer = (n - 1).clamp(0, 31)))
+            act(move |a| {
+                // Bazecor counts layers from 1; ZSA's keyboards (and the settings) from 0.
+                let zsa = a.store.config().keyboard_maker() == KeyboardMaker::Zsa;
+                a.edit(|c| c.auto_mouse_layer = (if zsa { n } else { n - 1 }).clamp(0, 31))
+            })
         });
         nv.add_stretch_spacer(1);
         nv.add(&not_read_message.w, 0, SizerFlag::AlignCentre | SizerFlag::Bottom, 10);
@@ -431,7 +458,7 @@ impl LayerTab {
         panel.set_sizer(outer, true);
 
         // The intro (and the hint under the drawing) wraps to the tab's width.
-        let intro = vec![lead, rest, second, how, hint.clone()];
+        let intro = vec![lead.clone(), rest.clone(), second.clone(), how.clone(), hint.clone()];
         let texts = intro.clone();
         let p = panel;
         panel.on_size(move |e| {
@@ -461,7 +488,11 @@ impl LayerTab {
             write,
             not_read,
             not_read_message,
+            intro_texts: [lead, rest, second],
+            how,
+            spin_label,
             layer_spin,
+            for_zsa: Cell::new(None),
             view_layer,
             selected,
             loaded_view: Cell::new(None),
@@ -524,15 +555,39 @@ impl LayerTab {
         changed |= self.message.set(if loaded { k.message() } else { "" });
         self.message.colour(if k.failed() { red() } else { secondary() });
         button_label(&self.read, if loaded { "Read Again" } else { "Read Keyboard" });
+        changed |= shown(&self.read, c.keyboard_maker() == KeyboardMaker::Dygma);
         enabled(&self.read, !k.busy() && k.pending_count() == 0);
 
+        let zsa = c.keyboard_maker() == KeyboardMaker::Zsa;
+        if self.for_zsa.replace(Some(zsa)) != Some(zsa) {
+            if zsa {
+                self.layer_spin.set_range(0, 31);
+            } else {
+                self.layer_spin.set_range(1, 32);
+            }
+            changed |= self.how.set(if zsa { ZSA_HOW } else { DYGMA_HOW });
+            changed |= self.spin_label.set(if zsa {
+                "Auto-Mouse Layer: layer"
+            } else {
+                "Auto-Mouse Layer: Bazecor layer"
+            });
+            let (lead, rest, second) = intro(zsa);
+            for (t, text) in self.intro_texts.iter().zip([lead, rest, second]) {
+                changed |= t.set(text);
+            }
+        }
         if !loaded {
             changed |= self.not_read_message.set(k.message());
             self.not_read_message
                 .colour(if k.failed() { red() } else { secondary() });
             changed |= shown(&self.not_read_message.w, !k.message().is_empty());
-            if self.layer_spin.value() != c.auto_mouse_layer + 1 {
-                self.layer_spin.set_value(c.auto_mouse_layer + 1);
+            let value = if zsa {
+                c.auto_mouse_layer
+            } else {
+                c.auto_mouse_layer + 1
+            };
+            if self.layer_spin.value() != value {
+                self.layer_spin.set_value(value);
             }
         }
 

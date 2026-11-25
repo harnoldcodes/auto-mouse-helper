@@ -162,6 +162,50 @@ impl Shortcut {
     }
 }
 
+/// Dygma's USB vendor ID: its keyboards are switched over Focus, their serial port.
+pub const DYGMA_VENDOR_ID: i32 = 0x35ef;
+/// ZSA's USB vendor ID: its keyboards are switched over Oryx's raw HID protocol.
+pub const ZSA_VENDOR_ID: i32 = 0x3297;
+
+/// Who made the keyboard, which says how the helper talks to it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum KeyboardMaker {
+    /// Focus, over the keyboard's serial port (the connection Bazecor uses).
+    Dygma,
+    /// Oryx's raw HID protocol (the connection Keymapp and Oryx's live training use).
+    Zsa,
+}
+
+/// A keyboard the settings window offers by name.
+pub struct KnownKeyboard {
+    pub name: &'static str,
+    pub vendor_id: i32,
+    pub product_ids: &'static [i32],
+    /// The Auto-Mouse Layer to start from when switching to it.
+    pub default_layer: i32,
+}
+
+pub const KNOWN_KEYBOARDS: &[KnownKeyboard] = &[
+    KnownKeyboard {
+        name: "Dygma Defy",
+        vendor_id: DYGMA_VENDOR_ID,
+        product_ids: &[0x0010, 0x0012],
+        default_layer: 8,
+    },
+    KnownKeyboard {
+        name: "ZSA Voyager",
+        vendor_id: ZSA_VENDOR_ID,
+        product_ids: &[0x1977],
+        default_layer: 3,
+    },
+    KnownKeyboard {
+        name: "ZSA Moonlander",
+        vendor_id: ZSA_VENDOR_ID,
+        product_ids: &[0x1969],
+        default_layer: 3,
+    },
+];
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct AppConfig {
     // general
@@ -209,7 +253,7 @@ impl Default for AppConfig {
             show_in_dock: false,
             start_at_login: true,
             pause_shortcut: None,
-            keyboard_vendor_id: 0x35ef,                 // Dygma
+            keyboard_vendor_id: DYGMA_VENDOR_ID,
             keyboard_product_ids: vec![0x0010, 0x0012], // Defy wired, Defy wireless
             auto_mouse_layer: 8,
             pause_while_running: vec!["com.dygmalab.bazecor".into()],
@@ -242,6 +286,42 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
+    /// How to talk to the keyboard: ZSA's vendor ID means Oryx, any other Focus.
+    pub fn keyboard_maker(&self) -> KeyboardMaker {
+        if self.keyboard_vendor_id == ZSA_VENDOR_ID {
+            KeyboardMaker::Zsa
+        } else {
+            KeyboardMaker::Dygma
+        }
+    }
+
+    /// The known keyboard these IDs are (index into [`KNOWN_KEYBOARDS`]), if any.
+    pub fn known_keyboard(&self) -> Option<usize> {
+        KNOWN_KEYBOARDS
+            .iter()
+            .position(|k| k.vendor_id == self.keyboard_vendor_id && k.product_ids == self.keyboard_product_ids)
+    }
+
+    /// Switches to a known keyboard, with its usual Auto-Mouse Layer.
+    pub fn set_known_keyboard(&mut self, index: usize) {
+        let Some(k) = KNOWN_KEYBOARDS.get(index) else { return };
+        if self.known_keyboard() == Some(index) {
+            return;
+        }
+        self.keyboard_vendor_id = k.vendor_id;
+        self.keyboard_product_ids = k.product_ids.to_vec();
+        self.auto_mouse_layer = k.default_layer;
+    }
+
+    /// The keyboard's name for messages: a known one's, or the maker's.
+    pub fn keyboard_name(&self) -> &'static str {
+        match (self.known_keyboard(), self.keyboard_maker()) {
+            (Some(i), _) => KNOWN_KEYBOARDS[i].name,
+            (None, KeyboardMaker::Zsa) => "ZSA keyboard",
+            (None, KeyboardMaker::Dygma) => "Dygma keyboard",
+        }
+    }
+
     pub fn uses_device(&self, vendor_id: i32, product_id: i32) -> bool {
         self.device(vendor_id, product_id).is_some()
     }
@@ -977,12 +1057,13 @@ pub fn render_config(c: &AppConfig) -> String {
   }},
 
   "keyboard": {{
-    // USB vendor ID of the keyboard ({vendor_hex}). Dygma's is 13807 (0x35ef).
+    // USB vendor ID of the keyboard ({vendor_hex}, {keyboard_name}). Dygma's is 13807 (0x35ef),
+    // switched over Focus; ZSA's is 12951 (0x3297), switched over Oryx's protocol.
     "vendorId": {vendor},
-    // USB product IDs to look for ({products_hex}). The Defy's are 16 (wired) and 18 (wireless).
+    // USB product IDs to look for ({products_hex}). The Defy's are 16 (wired) and 18
+    // (wireless), the Voyager's 6519 (0x1977) and the Moonlander's 6505 (0x1969).
     "productIds": [{products}],
-    // The Auto-Mouse Layer, counted from 0 as the keyboard does (Bazecor counts from 1, so
-    // this is Bazecor's layer {bazecor_layer}).
+    // The Auto-Mouse Layer, counted from 0 as the keyboard does: the base layer is 0{layer_note}.
     "autoMouseLayer": {layer},
     // Apps that need the keyboard's connection; the helper lets go while one runs.
     "pauseWhileRunning": [{pause_while_running}],
@@ -1056,7 +1137,14 @@ pub fn render_config(c: &AppConfig) -> String {
         start_at_login = c.start_at_login,
         vendor_hex = hex(c.keyboard_vendor_id),
         vendor = c.keyboard_vendor_id,
-        bazecor_layer = c.auto_mouse_layer + 1,
+        keyboard_name = c.keyboard_name(),
+        layer_note = match c.keyboard_maker() {
+            KeyboardMaker::Dygma => format!(
+                ".\n    // Bazecor counts from 1, so this is Bazecor's layer {}",
+                c.auto_mouse_layer + 1
+            ),
+            KeyboardMaker::Zsa => String::new(),
+        },
         layer = c.auto_mouse_layer,
         button_toggle = c.button_tap.toggle_scroll,
         button_max_ms = ms(c.button_tap.max_ms),
@@ -1109,7 +1197,8 @@ pub fn describe_config(c: &AppConfig) -> Vec<String> {
             c.pause_shortcut.map(|s| s.display()).unwrap_or_else(|| "none".into())
         ),
         format!(
-            "keyboard: {:04x}:{}, layer {}, pause while running {}",
+            "keyboard: {} {:04x}:{}, layer {}, pause while running {}",
+            c.keyboard_name(),
             c.keyboard_vendor_id,
             c.keyboard_product_ids
                 .iter()

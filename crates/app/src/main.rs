@@ -13,6 +13,7 @@
 mod app;
 mod devices;
 mod engine;
+mod link;
 mod mainq;
 mod render;
 mod status_item;

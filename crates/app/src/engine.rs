@@ -8,8 +8,8 @@ use helper_core::config::{AppConfig, ScrollKeyRole, SidewaysRolling, TapSource};
 use helper_core::keyboard_model::FocusStatus;
 use helper_core::log::log;
 use helper_macos::cg;
-use helper_macos::focus::Focus;
 
+use crate::link::KeyboardLink;
 use crate::vlog;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -167,15 +167,15 @@ impl Engine {
         self.sources.iter().fold(Axes::NONE, |a, s| a.union(self.axes(s)))
     }
 
-    pub fn set_user_paused(&mut self, p: bool, cfg: &AppConfig, focus: &Focus) {
+    pub fn set_user_paused(&mut self, p: bool, cfg: &AppConfig, kb: &KeyboardLink) {
         if p == self.user_paused {
             return;
         }
         if p {
-            self.stop_all("paused", cfg, focus);
+            self.stop_all("paused", cfg, kb);
         }
         self.user_paused = p;
-        focus.set_paused(
+        kb.set_paused(
             p || self.external_pause,
             if p { "paused from the menu" } else { "resumed" },
         );
@@ -187,35 +187,31 @@ impl Engine {
     }
 
     /// An app from keyboard.pauseWhileRunning is running (Bazecor).
-    pub fn set_external_pause(&mut self, p: bool, app: &str, cfg: &AppConfig, focus: &Focus) {
+    pub fn set_external_pause(&mut self, p: bool, app: &str, cfg: &AppConfig, kb: &KeyboardLink) {
         if p == self.external_pause {
             return;
         }
         self.external_pause = p;
         if p {
-            self.stop_all(&format!("{app} is open"), cfg, focus);
+            self.stop_all(&format!("{app} is open"), cfg, kb);
         }
         let reason = if p {
             format!("{app} launched")
         } else {
             format!("{app} quit")
         };
-        focus.set_paused(p || self.user_paused, &reason);
+        kb.set_paused(p || self.user_paused, &reason);
     }
 
     /// Settings changed: let go of a layer that is no longer the Auto-Mouse Layer.
-    pub fn config_changed(&mut self, old: &AppConfig, new: &AppConfig, focus: &Focus) {
-        if old.auto_mouse_layer != new.auto_mouse_layer {
-            if let Some(l) = self.active_layer.take() {
-                focus.send(&format!("layer.deactivate {l}"));
-                self.layer_active = false;
-            }
+    pub fn config_changed(&mut self, old: &AppConfig, new: &AppConfig, kb: &KeyboardLink) {
+        let other_keyboard =
+            old.keyboard_vendor_id != new.keyboard_vendor_id || old.keyboard_product_ids != new.keyboard_product_ids;
+        if old.auto_mouse_layer != new.auto_mouse_layer || other_keyboard {
+            self.deactivate_auto_mouse("settings changed", kb);
         }
-        if old.keyboard_vendor_id != new.keyboard_vendor_id || old.keyboard_product_ids != new.keyboard_product_ids {
-            focus.configure(
-                new.keyboard_vendor_id as _,
-                new.keyboard_product_ids.iter().map(|&p| p as _).collect(),
-            );
+        if other_keyboard {
+            kb.configure(new);
         }
         for d in &old.devices {
             let now = new
@@ -224,46 +220,57 @@ impl Engine {
                 .find(|n| n.key() == d.key())
                 .and_then(|n| n.scroll_button);
             if now != d.scroll_button {
-                self.release(Source::Button(d.key()), new, focus);
+                self.release(Source::Button(d.key()), new, kb);
                 if self.toggled_by == TapSource::Button {
-                    self.end_toggle_scroll("scroll button changed", new, focus);
+                    self.end_toggle_scroll("scroll button changed", new, kb);
                 }
             }
         }
         for r in ScrollKeyRole::ALL {
             if r.get(old) != r.get(new) {
-                self.release(Source::Key(r), new, focus);
+                self.release(Source::Key(r), new, kb);
             }
         }
         if old.button_tap.toggle_scroll && !new.button_tap.toggle_scroll && self.toggled_by == TapSource::Button {
-            self.end_toggle_scroll("Toggle Scroll turned off for the buttons", new, focus);
+            self.end_toggle_scroll("Toggle Scroll turned off for the buttons", new, kb);
         }
         if old.key_tap.toggle_scroll && !new.key_tap.toggle_scroll && self.toggled_by == TapSource::Key {
-            self.end_toggle_scroll("Toggle Scroll turned off for the keys", new, focus);
+            self.end_toggle_scroll("Toggle Scroll turned off for the keys", new, kb);
         }
     }
 
     // MARK: layer
 
-    fn activate_auto_mouse(&mut self, cfg: &AppConfig, focus: &Focus) {
+    fn activate_auto_mouse(&mut self, cfg: &AppConfig, kb: &KeyboardLink) {
         if self.active_layer.is_some() || self.user_paused || self.external_pause {
             return;
         }
-        if !matches!(focus.status(), FocusStatus::Open(_)) {
+        if !matches!(kb.status(), FocusStatus::Open(_)) {
             return;
         }
         let l = cfg.auto_mouse_layer as i64;
-        focus.send(&format!("layer.activate {l}"));
+        if !kb.layer_on(l) {
+            return; // a ZSA keyboard already on it (your doing), or it couldn't be sent
+        }
         self.active_layer = Some(l);
         self.layer_active = true;
         vlog!("layer {l} on");
     }
 
-    fn deactivate_auto_mouse(&mut self, why: &str, focus: &Focus) {
+    fn deactivate_auto_mouse(&mut self, why: &str, kb: &KeyboardLink) {
         let Some(l) = self.active_layer.take() else { return };
         self.layer_active = false;
-        focus.send(&format!("layer.deactivate {l}"));
+        kb.layer_off(l);
         vlog!("layer {l} off ({why})");
+    }
+
+    /// A ZSA keyboard left the Auto-Mouse Layer by itself (a key moved it): nothing to turn
+    /// off any more.
+    pub fn keyboard_left_layer(&mut self, now: u8) {
+        if let Some(l) = self.active_layer.take() {
+            self.layer_active = false;
+            vlog!("layer {l} left on the keyboard (now on layer {now})");
+        }
     }
 
     /// The port closed (keyboard unplugged, Bazecor): the keyboard forgot the layer.
@@ -275,7 +282,7 @@ impl Engine {
     // MARK: input from Devices / the event tap
 
     /// Trackball motion, in device counts.
-    pub fn motion(&mut self, dx: i64, dy: i64, cfg: &AppConfig, focus: &Focus) {
+    pub fn motion(&mut self, dx: i64, dy: i64, cfg: &AppConfig, kb: &KeyboardLink) {
         if self.user_paused {
             return;
         }
@@ -287,7 +294,7 @@ impl Engine {
             self.pend_dx += dx;
             self.pend_dy += dy;
             self.last_activity = t;
-            self.activate_auto_mouse(cfg, focus); // brings the layer back if it was lost
+            self.activate_auto_mouse(cfg, kb); // brings the layer back if it was lost
             self.schedule_flush();
             return;
         }
@@ -303,7 +310,7 @@ impl Engine {
         if self.accum >= cfg.activation_threshold as i64 {
             self.accum = 0;
             self.last_activity = t;
-            self.activate_auto_mouse(cfg, focus);
+            self.activate_auto_mouse(cfg, kb);
         }
     }
 
@@ -315,19 +322,19 @@ impl Engine {
     }
 
     /// A scroll key on the keyboard (from the event tap).
-    pub fn scroll_key(&mut self, role: ScrollKeyRole, down: bool, cfg: &AppConfig, focus: &Focus) {
-        self.press(Source::Key(role), down, cfg, focus);
+    pub fn scroll_key(&mut self, role: ScrollKeyRole, down: bool, cfg: &AppConfig, kb: &KeyboardLink) {
+        self.press(Source::Key(role), down, cfg, kb);
     }
 
     /// A trackball's scroll button (device: its vendor:product key).
-    pub fn scroll_button(&mut self, device: &str, down: bool, cfg: &AppConfig, focus: &Focus) {
-        self.press(Source::Button(device.to_string()), down, cfg, focus);
+    pub fn scroll_button(&mut self, device: &str, down: bool, cfg: &AppConfig, kb: &KeyboardLink) {
+        self.press(Source::Button(device.to_string()), down, cfg, kb);
     }
 
     /// The scroll key and the scroll button work alike. Held: Drag Scroll, while down. Tapped
     /// outside Scroll Mode: Toggle Scroll, which stays on. Pressed during Toggle Scroll: the
     /// press takes over, so its release ends Scroll Mode whether it was a tap or a hold.
-    fn press(&mut self, src: Source, down: bool, cfg: &AppConfig, focus: &Focus) {
+    fn press(&mut self, src: Source, down: bool, cfg: &AppConfig, kb: &KeyboardLink) {
         if self.user_paused {
             return;
         }
@@ -343,7 +350,7 @@ impl Engine {
             };
             let ends_toggle = p.ends_toggle;
             self.presses.insert(src.clone(), p);
-            self.set_scroll(src, true, cfg, focus);
+            self.set_scroll(src, true, cfg, kb);
             if ends_toggle {
                 self.sources.remove(&Source::Toggle); // still active: the press holds it
             }
@@ -383,32 +390,32 @@ impl Engine {
                 outcome,
             });
         }
-        self.set_scroll(src, false, cfg, focus);
+        self.set_scroll(src, false, cfg, kb);
     }
 
     /// Let go of a press without starting Toggle Scroll (its key or button changed, or went away).
-    fn release(&mut self, src: Source, cfg: &AppConfig, focus: &Focus) {
+    fn release(&mut self, src: Source, cfg: &AppConfig, kb: &KeyboardLink) {
         self.presses.remove(&src);
-        self.set_scroll(src, false, cfg, focus);
+        self.set_scroll(src, false, cfg, kb);
     }
 
-    pub fn end_toggle_scroll(&mut self, why: &str, cfg: &AppConfig, focus: &Focus) {
+    pub fn end_toggle_scroll(&mut self, why: &str, cfg: &AppConfig, kb: &KeyboardLink) {
         if !self.toggled() {
             return;
         }
         vlog!("Toggle Scroll off ({why})");
-        self.set_scroll(Source::Toggle, false, cfg, focus);
+        self.set_scroll(Source::Toggle, false, cfg, kb);
     }
 
     /// A trackball was unplugged.
-    pub fn device_removed(&mut self, device: &str, cfg: &AppConfig, focus: &Focus) {
-        self.release(Source::Button(device.to_string()), cfg, focus);
-        self.end_toggle_scroll("trackball removed", cfg, focus);
+    pub fn device_removed(&mut self, device: &str, cfg: &AppConfig, kb: &KeyboardLink) {
+        self.release(Source::Button(device.to_string()), cfg, kb);
+        self.end_toggle_scroll("trackball removed", cfg, kb);
     }
 
     // MARK: scrolling
 
-    fn set_scroll(&mut self, src: Source, down: bool, cfg: &AppConfig, focus: &Focus) {
+    fn set_scroll(&mut self, src: Source, down: bool, cfg: &AppConfig, kb: &KeyboardLink) {
         let was = self.is_scrolling();
         if down {
             self.sources.insert(src.clone());
@@ -417,13 +424,13 @@ impl Engine {
         }
         self.last_activity = now();
         if !was && self.is_scrolling() {
-            self.begin_scroll(&src, cfg, focus);
+            self.begin_scroll(&src, cfg, kb);
         }
         if was && !self.is_scrolling() {
             self.end_scroll(cfg);
             // Leave the layer at once, unless a mouse button is held (a drag keeps it).
             if !cg::any_mouse_button_down() {
-                self.deactivate_auto_mouse("Scroll Mode off", focus);
+                self.deactivate_auto_mouse("Scroll Mode off", kb);
             }
         }
         self.publish_scroll();
@@ -444,8 +451,8 @@ impl Engine {
         };
     }
 
-    fn begin_scroll(&mut self, src: &Source, cfg: &AppConfig, focus: &Focus) {
-        self.activate_auto_mouse(cfg, focus); // the scroll button can start it from cold
+    fn begin_scroll(&mut self, src: &Source, cfg: &AppConfig, kb: &KeyboardLink) {
+        self.activate_auto_mouse(cfg, kb); // the scroll button can start it from cold
         self.anchor = cg::cursor_location();
         cg::associate_mouse_and_cursor(false);
         self.pend_dx = 0;
@@ -520,8 +527,8 @@ impl Engine {
     }
 
     /// Every 50 ms: look for the keyboard, and turn the layer off after the idle timeout.
-    pub fn tick(&mut self, cfg: &AppConfig, focus: &Focus) {
-        focus.search_if_needed();
+    pub fn tick(&mut self, cfg: &AppConfig, kb: &KeyboardLink) {
+        kb.search_if_needed();
         if self.active_layer.is_none() {
             return;
         }
@@ -529,12 +536,12 @@ impl Engine {
             return; // kept on during Drag Scroll and Toggle Scroll
         }
         if now() - self.last_activity > cfg.idle_timeout_ms / 1000.0 {
-            self.deactivate_auto_mouse("idle", focus);
+            self.deactivate_auto_mouse("idle", kb);
         }
     }
 
     /// Scrolling off and the layer off (pause, Bazecor, quit).
-    pub fn stop_all(&mut self, why: &str, cfg: &AppConfig, focus: &Focus) {
+    pub fn stop_all(&mut self, why: &str, cfg: &AppConfig, kb: &KeyboardLink) {
         self.presses.clear();
         if self.is_scrolling() {
             self.sources.clear();
@@ -542,7 +549,7 @@ impl Engine {
             self.publish_scroll();
         }
         cg::associate_mouse_and_cursor(true);
-        self.deactivate_auto_mouse(why, focus);
+        self.deactivate_auto_mouse(why, kb);
     }
 }
 

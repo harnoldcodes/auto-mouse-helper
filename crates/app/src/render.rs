@@ -189,7 +189,7 @@ pub fn run(out: PathBuf, source: Option<PathBuf>, config: Option<PathBuf>) {
     };
     let mut app = App::new(args, false);
     // The keyboard's port stays closed (nothing is sent to a keyboard).
-    app.focus.set_paused(true, "drawing screenshots");
+    app.link.set_paused(true, "drawing screenshots");
     app.permissions.input_monitoring = true;
     app.permissions.accessibility = true;
     app.focus_status = FocusStatus::Open("/dev/cu.usbmodem1101".into());

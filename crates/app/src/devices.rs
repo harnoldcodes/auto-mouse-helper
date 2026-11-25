@@ -6,10 +6,10 @@ use std::time::Instant;
 
 use helper_core::config::{AppConfig, DeviceRef, ScrollButton};
 use helper_core::log::log;
-use helper_macos::focus::Focus;
 use helper_macos::hid::{self, HidDevice, HidManager};
 
 use crate::engine::Engine;
+use crate::link::KeyboardLink;
 use crate::vlog;
 
 const PAGE_GENERIC_DESKTOP: u32 = 0x01;
@@ -190,7 +190,7 @@ impl Devices {
         }
     }
 
-    pub fn attached(&mut self, d: HidDevice, cfg: &AppConfig, engine: &mut Engine, focus: &Focus) {
+    pub fn attached(&mut self, d: HidDevice, cfg: &AppConfig, engine: &mut Engine, kb: &KeyboardLink) {
         let p = Devices::describe(&d);
         // The Defy's mouse keys: not used, so it doesn't matter if a key remapper has them.
         if p.vendor_id == cfg.keyboard_vendor_id as i64
@@ -223,7 +223,7 @@ impl Devices {
         }
         self.devices.insert(id, (p, d));
         if r == hid::EXCLUSIVE_ACCESS {
-            self.set_held(id, true, cfg, engine, focus);
+            self.set_held(id, true, cfg, engine, kb);
         } else {
             self.update_list();
         }
@@ -232,7 +232,7 @@ impl Devices {
     /// An app taking a device over first asks the device's other users to let go, and an app
     /// closing it says so. Opening the device again then tells whether it's held: the seize is
     /// already in place when the message arrives, and so is the release.
-    pub fn message(&mut self, d: &HidDevice, kind: u32, cfg: &AppConfig, engine: &mut Engine, focus: &Focus) {
+    pub fn message(&mut self, d: &HidDevice, kind: u32, cfg: &AppConfig, engine: &mut Engine, kb: &KeyboardLink) {
         let id = d.id();
         let Some((p, dev)) = self.devices.get(&id) else { return };
         if !(kind == hid::MSG_REQUESTING_CLOSE || (kind == hid::MSG_WAS_CLOSED && p.held)) {
@@ -241,16 +241,16 @@ impl Devices {
         let held = p.held;
         let r = dev.open();
         if r == hid::EXCLUSIVE_ACCESS && !held {
-            self.set_held(id, true, cfg, engine, focus);
+            self.set_held(id, true, cfg, engine, kb);
         }
         if r == hid::SUCCESS && held {
-            self.set_held(id, false, cfg, engine, focus);
+            self.set_held(id, false, cfg, engine, kb);
         }
     }
 
     /// Marks a device held by another app, or free again. A model can have several interfaces;
     /// the log and the engine hear about the model once.
-    fn set_held(&mut self, id: usize, held: bool, cfg: &AppConfig, engine: &mut Engine, focus: &Focus) {
+    fn set_held(&mut self, id: usize, held: bool, cfg: &AppConfig, engine: &mut Engine, kb: &KeyboardLink) {
         let Some((p, d)) = self.devices.get(&id) else { return };
         let key = p.key();
         let was_held = self.devices.values().any(|(q, _)| q.held && q.key() == key);
@@ -272,7 +272,7 @@ impl Devices {
             ));
             // A scroll button held down on it would never come up.
             if cfg.uses_device(p.vendor_id as _, p.product_id as _) {
-                engine.device_removed(&key, cfg, focus);
+                engine.device_removed(&key, cfg, kb);
             }
         }
         if was_held && !now_held {
@@ -281,14 +281,14 @@ impl Devices {
         self.update_list();
     }
 
-    pub fn removed(&mut self, d: &HidDevice, cfg: &AppConfig, engine: &mut Engine, focus: &Focus) {
+    pub fn removed(&mut self, d: &HidDevice, cfg: &AppConfig, engine: &mut Engine, kb: &KeyboardLink) {
         let Some((p, _)) = self.devices.remove(&d.id()) else {
             return;
         };
         vlog!("devices: removed {}", p.name);
         if cfg.uses_device(p.vendor_id as _, p.product_id as _) {
             log(&format!("trackball disconnected: {}", p.name));
-            engine.device_removed(&p.key(), cfg, focus);
+            engine.device_removed(&p.key(), cfg, kb);
         }
         self.update_list();
     }
@@ -333,7 +333,7 @@ impl Devices {
         button_type: bool,
         cfg: &AppConfig,
         engine: &mut Engine,
-        focus: &Focus,
+        kb: &KeyboardLink,
     ) -> Option<Learned> {
         let p = &self.devices.get(&d.id())?.0;
         let key = p.key();
@@ -373,19 +373,19 @@ impl Devices {
         if let Some(b) = &chosen.scroll_button {
             if page as i64 == b.usage_page as i64 && usage as i64 == b.usage as i64 {
                 vlog!("scroll button {} on {}", if v != 0 { "down" } else { "up" }, p.name);
-                engine.scroll_button(&key, v != 0, cfg, focus);
+                engine.scroll_button(&key, v != 0, cfg, kb);
                 return None;
             }
         }
         match (page, usage) {
             (PAGE_GENERIC_DESKTOP, USAGE_X) => {
                 if v != 0 {
-                    engine.motion(v, 0, cfg, focus)
+                    engine.motion(v, 0, cfg, kb)
                 }
             }
             (PAGE_GENERIC_DESKTOP, USAGE_Y) => {
                 if v != 0 {
-                    engine.motion(0, v, cfg, focus)
+                    engine.motion(0, v, cfg, kb)
                 }
             }
             (PAGE_GENERIC_DESKTOP, USAGE_WHEEL) => {

@@ -20,12 +20,14 @@
   },
 
   "keyboard": {
-    // USB vendor ID of the keyboard (0x35ef). Dygma's is 13807 (0x35ef).
+    // USB vendor ID of the keyboard (0x35ef, Dygma Defy). Dygma's is 13807 (0x35ef),
+    // switched over Focus; ZSA's is 12951 (0x3297), switched over Oryx's protocol.
     "vendorId": 13807,
-    // USB product IDs to look for (0x0010, 0x0012). The Defy's are 16 (wired) and 18 (wireless).
+    // USB product IDs to look for (0x0010, 0x0012). The Defy's are 16 (wired) and 18
+    // (wireless), the Voyager's 6519 (0x1977) and the Moonlander's 6505 (0x1969).
     "productIds": [16, 18],
-    // The Auto-Mouse Layer, counted from 0 as the keyboard does (Bazecor counts from 1, so
-    // this is Bazecor's layer 9).
+    // The Auto-Mouse Layer, counted from 0 as the keyboard does: the base layer is 0.
+    // Bazecor counts from 1, so this is Bazecor's layer 9.
     "autoMouseLayer": 8,
     // Apps that need the keyboard's connection; the helper lets go while one runs.
     "pauseWhileRunning": ["com.dygmalab.bazecor"],
