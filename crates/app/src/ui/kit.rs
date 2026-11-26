@@ -77,10 +77,17 @@ pub struct Page {
     wrapping: Rc<RefCell<Vec<Wrapping>>>,
     /// Each section's rows, to keep the lines between them in step with what's shown.
     sections: Rc<RefCell<Vec<Cells>>>,
+    /// Space around the page's content.
+    margin: i32,
 }
 
 impl Page {
     pub fn new(parent: &impl WxWidget) -> Page {
+        Page::with_margin(parent, MARGIN)
+    }
+
+    /// A page with `margin` around its content, for one inside a panel that has its own.
+    pub fn with_margin(parent: &impl WxWidget, margin: i32) -> Page {
         let window = ScrolledWindow::builder(parent).build();
         window.set_scroll_rate(0, 10);
         let sizer = BoxSizer::builder(Orientation::Vertical).build();
@@ -109,13 +116,14 @@ impl Page {
             }
         });
         let outer = BoxSizer::builder(Orientation::Vertical).build();
-        outer.add_sizer(&sizer, 1, SizerFlag::Expand | SizerFlag::All, MARGIN);
+        outer.add_sizer(&sizer, 1, SizerFlag::Expand | SizerFlag::All, margin);
         window.set_sizer(outer, true);
         Page {
             window,
             sizer,
             wrapping,
             sections: Rc::new(RefCell::new(Vec::new())),
+            margin,
         }
     }
 
@@ -124,7 +132,7 @@ impl Page {
         let t = StaticText::builder(parent).with_label(text).build();
         let w = Wrapping {
             text: t,
-            inset: inset + 2 * MARGIN,
+            inset: inset + 2 * self.margin,
             label: Rc::new(RefCell::new(text.to_string())),
             width: Rc::new(std::cell::Cell::new(0)),
         };
@@ -187,6 +195,14 @@ impl Page {
         let cells = Rc::new(RefCell::new(Vec::new()));
         self.sections.borrow_mut().push(cells.clone());
         Section { boxed, rows, cells }
+    }
+
+    /// A paragraph at the top of the page, above the sections.
+    pub fn intro(&self, text: &str) -> Wrapping {
+        let w = self.wrapping(&self.window, text, 2 * INDENT);
+        self.sizer.add(&w.text, 0, SizerFlag::Left | SizerFlag::Right, INDENT);
+        self.sizer.add_spacer(SECTION_GAP - INDENT);
+        w
     }
 
     /// Help text under the last section.

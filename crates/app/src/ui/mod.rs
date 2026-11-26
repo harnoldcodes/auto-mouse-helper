@@ -5,6 +5,7 @@ pub mod layer;
 pub mod switch;
 pub mod widgets;
 pub mod window;
+pub mod zsa_layers;
 
 pub use window::SettingsWindow;
 

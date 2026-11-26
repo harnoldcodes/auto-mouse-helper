@@ -332,8 +332,11 @@ pub fn run(out: PathBuf, source: Option<PathBuf>, config: Option<PathBuf>) {
             c.drag_scroll_layers = vec![4];
         }));
         steps.push(Step::Do(Box::new(|a| a.keyboard.forget("", false))));
-        steps.push(shot("12-zsa-layer", LAYER, false, (820, 760)));
-        steps.push(shot("12b-zsa-layer-dark", LAYER, true, (820, 760)));
+        steps.push(shot("12-zsa-layer", LAYER, false, (820, 1000)));
+        steps.push(shot("12b-zsa-layer-dark", LAYER, true, (820, 1000)));
+        // Drag Scroll layers that can't work: the Auto-Mouse Layer, and one below it.
+        steps.push(edit(|c| c.drag_scroll_layers = vec![2, 3, 4]));
+        steps.push(shot("12c-zsa-layer-warnings", LAYER, false, (820, 1000)));
     }
     steps.reverse();
     next(steps, out);

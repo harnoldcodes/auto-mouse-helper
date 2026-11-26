@@ -1088,8 +1088,9 @@ pub fn render_config(c: &AppConfig) -> String {
     "productIds": [{products}],
     // The Auto-Mouse Layer, counted from 0 as the keyboard does: the base layer is 0{layer_note}.
     "autoMouseLayer": {layer},
-    // ZSA keyboards: while the keyboard is on one of these layers, the trackballs scroll
-    // (Drag Scroll), like the Navigator on the layers Oryx lists as its Drag Scroll layers.
+    // ZSA keyboards, optional: layers the helper never switches to, but watches for. While
+    // a layer key holds the keyboard on one, the trackballs scroll (Drag Scroll), as the
+    // Navigator does on its Drag Scroll layers in Oryx. The Auto-Mouse Layer is left out.
     "dragScrollLayers": [{drag_scroll_layers}],
     // Apps that need the keyboard's connection; the helper lets go while one runs.
     "pauseWhileRunning": [{pause_while_running}],

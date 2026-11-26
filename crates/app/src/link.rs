@@ -189,14 +189,15 @@ impl KeyboardLink {
         true
     }
 
-    /// A ZSA keyboard is connected and on one of the settings' Drag Scroll layers.
+    /// A ZSA keyboard is connected and on one of the settings' Drag Scroll layers. Not the
+    /// Auto-Mouse Layer: moving the ball turns it on, so the ball would never move the pointer.
     pub fn on_drag_scroll_layer(&self, cfg: &AppConfig) -> bool {
         self.zsa()
             && matches!(self.oryx.status(), FocusStatus::Open(_))
-            && self
-                .oryx
-                .layer()
-                .is_some_and(|l| cfg.drag_scroll_layers.contains(&(l as i32)))
+            && self.oryx.layer().is_some_and(|l| {
+                let l = l as i32;
+                l != cfg.auto_mouse_layer && cfg.drag_scroll_layers.contains(&l)
+            })
     }
 
     /// The keyboard went away or was let go: it has forgotten the layer.
