@@ -292,12 +292,28 @@ fn intro(zsa: bool) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// What keyboard.dragScrollLayers does, under its field.
+const DRAG_SCROLL_HELP: &str = "While the keyboard is on one of these layers, the trackballs scroll. List the \
+                                layers Oryx has as the Navigator's Drag Scroll layers, separated by commas.";
+
+/// Layer numbers from a field: every whole number from 0 to 31 in it, in order, once each.
+fn parse_layers(text: &str) -> Vec<i32> {
+    let mut layers: Vec<i32> = text
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|n| n.parse::<i32>().ok())
+        .filter(|n| (0..=31).contains(n))
+        .collect();
+    layers.sort_unstable();
+    layers.dedup();
+    layers
+}
+
 /// The Layer tab's hint before a Dygma keyboard's keymap is read.
 const DYGMA_HOW: &str =
     "Read Keyboard shows the keyboard's layers here. The Defy has to be connected by USB, with Bazecor closed.";
 /// The Layer tab's hint for a ZSA keyboard, whose keymap can't be read over Oryx's protocol.
-const ZSA_HOW: &str = "The helper can't read a ZSA keyboard's layers: set up the Auto-Mouse Layer in Oryx, then \
-                       choose its number here, counting from 0 (the base layer is 0).";
+const ZSA_HOW: &str = "Set up the Auto-Mouse Layer in Oryx, then choose its number here, counting from 0 (the \
+                       base layer is 0).";
 
 pub struct LayerTab {
     pub panel: Panel,
@@ -322,6 +338,9 @@ pub struct LayerTab {
     how: Text,
     spin_label: Text,
     layer_spin: SpinCtrl,
+    /// ZSA only: keyboard.dragScrollLayers, and what it does.
+    drag_row: Panel,
+    drag_field: TextCtrl,
     /// The not-read panel is set up for a ZSA keyboard (None: not set up yet).
     for_zsa: Cell<Option<bool>>,
     /// The layer shown (None: the Auto-Mouse Layer) and the key clicked in it.
@@ -424,6 +443,32 @@ impl LayerTab {
         nv.add(&not_read_message.w, 0, SizerFlag::AlignCentre | SizerFlag::Bottom, 10);
         nv.add(&how.w, 0, SizerFlag::AlignCentre | SizerFlag::Bottom, 10);
         nv.add_sizer(&hbox!(8; &spin_label.w, &layer_spin), 0, SizerFlag::AlignCentre, 0);
+        // ZSA: layers that make the trackballs scroll, as the Navigator does on its own.
+        let drag_row = Panel::builder(&not_read).build();
+        let drag_label = Text::new(&drag_row, "Drag Scroll layers:");
+        let drag_field = TextCtrl::builder(&drag_row)
+            .with_style(TextCtrlStyle::ProcessEnter)
+            .build();
+        drag_field.set_min_size(Size::new(90, -1));
+        let commit = {
+            let field = drag_field;
+            move || {
+                let layers = parse_layers(&field.get_value());
+                act(move |a| a.edit(|c| c.drag_scroll_layers = layers))
+            }
+        };
+        drag_field.on_text_enter(move |_| commit());
+        drag_field.on_kill_focus(move |e| {
+            commit();
+            e.skip(true);
+        });
+        let drag_help = Text::new(&drag_row, DRAG_SCROLL_HELP);
+        drag_help.colour(secondary());
+        let dv = BoxSizer::builder(Orientation::Vertical).build();
+        dv.add_sizer(&hbox!(8; &drag_label.w, &drag_field), 0, SizerFlag::AlignCentre, 0);
+        dv.add(&drag_help.w, 0, SizerFlag::AlignCentre | SizerFlag::Top, 8);
+        drag_row.set_sizer(dv, true);
+        nv.add(&drag_row, 0, SizerFlag::AlignCentre | SizerFlag::Top, 16);
         nv.add_stretch_spacer(1);
         not_read.set_sizer(nv, true);
         v.add(&not_read, 1, SizerFlag::Expand | SizerFlag::Bottom, 8);
@@ -458,7 +503,14 @@ impl LayerTab {
         panel.set_sizer(outer, true);
 
         // The intro (and the hint under the drawing) wraps to the tab's width.
-        let intro = vec![lead.clone(), rest.clone(), second.clone(), how.clone(), hint.clone()];
+        let intro = vec![
+            lead.clone(),
+            rest.clone(),
+            second.clone(),
+            how.clone(),
+            drag_help,
+            hint.clone(),
+        ];
         let texts = intro.clone();
         let p = panel;
         panel.on_size(move |e| {
@@ -492,6 +544,8 @@ impl LayerTab {
             how,
             spin_label,
             layer_spin,
+            drag_row,
+            drag_field,
             for_zsa: Cell::new(None),
             view_layer,
             selected,
@@ -588,6 +642,17 @@ impl LayerTab {
             };
             if self.layer_spin.value() != value {
                 self.layer_spin.set_value(value);
+            }
+            changed |= shown(&self.drag_row, zsa);
+            let layers = c
+                .drag_scroll_layers
+                .iter()
+                .map(|l| l.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            // Not while it's being typed in.
+            if !self.drag_field.has_focus() && self.drag_field.get_value() != layers {
+                self.drag_field.change_value(&layers);
             }
         }
 

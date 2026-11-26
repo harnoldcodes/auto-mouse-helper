@@ -29,6 +29,9 @@
     // The Auto-Mouse Layer, counted from 0 as the keyboard does: the base layer is 0.
     // Bazecor counts from 1, so this is Bazecor's layer 4.
     "autoMouseLayer": 3,
+    // ZSA keyboards: while the keyboard is on one of these layers, the trackballs scroll
+    // (Drag Scroll), like the Navigator on the layers Oryx lists as its Drag Scroll layers.
+    "dragScrollLayers": [4, 5],
     // Apps that need the keyboard's connection; the helper lets go while one runs.
     "pauseWhileRunning": ["a.b", "c \"quoted\" ü"],
   },

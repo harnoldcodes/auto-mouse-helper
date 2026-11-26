@@ -400,6 +400,7 @@ impl App {
             self.engine.port_closed();
             self.link.port_closed();
         }
+        self.follow_drag_scroll_layer();
     }
 
     /// A ZSA keyboard reported its highest layer.
@@ -407,6 +408,14 @@ impl App {
         if self.link.layer_reported(layer) {
             self.engine.keyboard_left_layer(layer);
         }
+        self.follow_drag_scroll_layer();
+    }
+
+    /// Scrolls while a ZSA keyboard is on a Drag Scroll layer, and stops when it leaves.
+    fn follow_drag_scroll_layer(&mut self) {
+        let cfg = self.store.config().clone();
+        let on = self.link.on_drag_scroll_layer(&cfg);
+        self.engine.drag_scroll_layer(on, &cfg, &self.link);
     }
 
     // MARK: input
@@ -536,6 +545,9 @@ impl App {
             // Another keyboard: the keymap read from the last one doesn't apply.
             self.keyboard.forget("", false);
             self.keyboard_status_changed();
+        }
+        if old.drag_scroll_layers != new.drag_scroll_layers {
+            self.follow_drag_scroll_layer();
         }
         if old.show_menu_bar_icon != new.show_menu_bar_icon || old.show_in_dock != new.show_in_dock {
             self.apply_appearance();

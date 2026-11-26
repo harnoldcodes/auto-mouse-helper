@@ -9,6 +9,8 @@
 //! reports its layer changes, so the link also knows when you were already on the
 //! Auto-Mouse Layer (then it's yours, and the helper leaves it alone) and when a key moved
 //! the keyboard off it (then there's nothing to turn off), as ZSA's own auto-mouse does.
+//! ZSA's auto-mouse stacks its layer under any higher one that's on (a layer key held), so
+//! the link doesn't move the keyboard while it's on a layer above the Auto-Mouse Layer.
 
 use std::cell::Cell;
 
@@ -115,7 +117,9 @@ impl KeyboardLink {
     }
 
     /// Turns the Auto-Mouse Layer on. False when it wasn't: a ZSA keyboard is on it already
-    /// (moved there with a key, so it's yours to leave), or the command couldn't be sent.
+    /// (moved there with a key, so it's yours to leave) or on a layer above it (turned on
+    /// underneath, the layer wouldn't show; moving there would turn that one off), or the
+    /// command couldn't be sent.
     pub fn layer_on(&self, layer: i64) -> bool {
         if !self.zsa() {
             self.focus.send(&format!("layer.activate {layer}"));
@@ -123,7 +127,7 @@ impl KeyboardLink {
         }
         let l = layer as u8;
         let now = self.oryx.layer();
-        if now == Some(l) {
+        if now.is_some_and(|n| n >= l) {
             return false;
         }
         let before = Before {
@@ -140,7 +144,8 @@ impl KeyboardLink {
     }
 
     /// Turns the Auto-Mouse Layer off. A ZSA keyboard goes back to the layer it was on, or
-    /// is left alone if a key has moved it off the Auto-Mouse Layer since.
+    /// is left alone if a key has moved it below the Auto-Mouse Layer since. On a layer above
+    /// it (a layer key held), only the Auto-Mouse Layer underneath is turned off.
     pub fn layer_off(&self, layer: i64) {
         if !self.zsa() {
             self.focus.send(&format!("layer.deactivate {layer}"));
@@ -149,7 +154,12 @@ impl KeyboardLink {
         let (Some(ours), before) = (self.zsa_layer.take(), self.zsa_before.take()) else {
             return;
         };
-        if self.zsa_confirmed.get() && self.oryx.layer() != Some(ours) {
+        let now = self.oryx.layer();
+        if self.zsa_confirmed.get() && now.is_some_and(|n| n < ours) {
+            return;
+        }
+        if now.is_some_and(|n| n > ours) {
+            self.oryx.layer_off(ours);
             return;
         }
         match before {
@@ -163,19 +173,30 @@ impl KeyboardLink {
         }
     }
 
-    /// A ZSA keyboard reported its layer. True when it has left the Auto-Mouse Layer the
-    /// helper put it on (a key moved it): the layer isn't the helper's to turn off any more.
+    /// A ZSA keyboard reported its layer. True when it has gone below the Auto-Mouse Layer
+    /// the helper put it on (a key moved it): the layer isn't the helper's to turn off any
+    /// more. A layer above it (a layer key held) leaves the Auto-Mouse Layer on underneath.
     pub fn layer_reported(&self, layer: u8) -> bool {
         let Some(ours) = self.zsa_layer.get() else { return false };
         if layer == ours {
             self.zsa_confirmed.set(true);
             return false;
         }
-        if !self.zsa_confirmed.get() {
-            return false; // from before the move (pairing reports the layer it's on)
+        if !self.zsa_confirmed.get() || layer > ours {
+            return false; // from before the move (pairing reports the layer it's on), or above it
         }
         self.forget_zsa_layer();
         true
+    }
+
+    /// A ZSA keyboard is connected and on one of the settings' Drag Scroll layers.
+    pub fn on_drag_scroll_layer(&self, cfg: &AppConfig) -> bool {
+        self.zsa()
+            && matches!(self.oryx.status(), FocusStatus::Open(_))
+            && self
+                .oryx
+                .layer()
+                .is_some_and(|l| cfg.drag_scroll_layers.contains(&(l as i32)))
     }
 
     /// The keyboard went away or was let go: it has forgotten the layer.

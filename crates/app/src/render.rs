@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use helper_core::config::{DeviceRef, Modifiers, ScrollKeyRole, Shortcut, SidewaysRolling};
+use helper_core::config::{DeviceRef, Modifiers, ScrollKeyRole, Shortcut, SidewaysRolling, KNOWN_KEYBOARDS};
 use helper_core::keyboard_model::bazecor_layer_names;
 use helper_core::keymap::{self, split_superkeys, KEYS_PER_LAYER, TRANSPARENT};
 use helper_core::log::log;
@@ -323,6 +323,17 @@ pub fn run(out: PathBuf, source: Option<PathBuf>, config: Option<PathBuf>) {
         steps.push(Step::Icons {
             name: "9-menu-bar-icons".into(),
         });
+        // A ZSA keyboard: no keymap to show, the layer counted from 0, its Drag Scroll layers.
+        steps.push(edit(|c| {
+            if let Some(i) = KNOWN_KEYBOARDS.iter().position(|k| k.name == "ZSA Voyager") {
+                c.set_known_keyboard(i);
+            }
+            c.auto_mouse_layer = 3;
+            c.drag_scroll_layers = vec![4];
+        }));
+        steps.push(Step::Do(Box::new(|a| a.keyboard.forget("", false))));
+        steps.push(shot("12-zsa-layer", LAYER, false, (820, 760)));
+        steps.push(shot("12b-zsa-layer-dark", LAYER, true, (820, 760)));
     }
     steps.reverse();
     next(steps, out);

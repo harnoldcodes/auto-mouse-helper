@@ -54,6 +54,8 @@ enum Source {
     /// A trackball's scroll button: its vendor:product key.
     Button(String),
     Toggle,
+    /// A ZSA keyboard is on one of keyboard.dragScrollLayers.
+    Layer,
 }
 
 impl std::fmt::Display for Source {
@@ -62,6 +64,7 @@ impl std::fmt::Display for Source {
             Source::Key(r) => write!(f, "key({r:?})"),
             Source::Button(d) => write!(f, "button({d})"),
             Source::Toggle => write!(f, "toggle"),
+            Source::Layer => write!(f, "keyboard layer"),
         }
     }
 }
@@ -245,6 +248,9 @@ impl Engine {
         if self.active_layer.is_some() || self.user_paused || self.external_pause {
             return;
         }
+        if self.sources.contains(&Source::Layer) {
+            return; // the keyboard is on a Drag Scroll layer: moving it would end that
+        }
         if !matches!(kb.status(), FocusStatus::Open(_)) {
             return;
         }
@@ -407,6 +413,20 @@ impl Engine {
         self.set_scroll(Source::Toggle, false, cfg, kb);
     }
 
+    /// Whether a ZSA keyboard is on one of keyboard.dragScrollLayers: the trackballs scroll
+    /// while it is, as the Navigator does in ZSA's firmware.
+    pub fn drag_scroll_layer(&mut self, on: bool, cfg: &AppConfig, kb: &KeyboardLink) {
+        let on = on && !self.user_paused && !self.external_pause;
+        if on == self.sources.contains(&Source::Layer) {
+            return;
+        }
+        if on {
+            self.set_scroll(Source::Layer, true, cfg, kb);
+        } else {
+            self.release(Source::Layer, cfg, kb);
+        }
+    }
+
     /// A trackball was unplugged.
     pub fn device_removed(&mut self, device: &str, cfg: &AppConfig, kb: &KeyboardLink) {
         self.release(Source::Button(device.to_string()), cfg, kb);
@@ -557,6 +577,6 @@ fn tap_source(s: &Source) -> Option<TapSource> {
     match s {
         Source::Button(_) => Some(TapSource::Button),
         Source::Key(_) => Some(TapSource::Key),
-        Source::Toggle => None,
+        Source::Toggle | Source::Layer => None,
     }
 }

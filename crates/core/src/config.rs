@@ -218,6 +218,9 @@ pub struct AppConfig {
     pub keyboard_vendor_id: i32,
     pub keyboard_product_ids: Vec<i32>,
     pub auto_mouse_layer: i32,
+    /// ZSA keyboards: layers that make the trackballs scroll while the keyboard is on one,
+    /// like the Navigator's Drag Scroll layers in Oryx.
+    pub drag_scroll_layers: Vec<i32>,
     pub pause_while_running: Vec<String>,
     // trackballs
     pub devices: Vec<DeviceRef>,
@@ -256,6 +259,7 @@ impl Default for AppConfig {
             keyboard_vendor_id: DYGMA_VENDOR_ID,
             keyboard_product_ids: vec![0x0010, 0x0012], // Defy wired, Defy wireless
             auto_mouse_layer: 8,
+            drag_scroll_layers: vec![],
             pause_while_running: vec!["com.dygmalab.bazecor".into()],
             devices: vec![DeviceRef {
                 vendor_id: 0x047d,
@@ -547,7 +551,13 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ),
     (
         "keyboard",
-        &["vendorId", "productIds", "autoMouseLayer", "pauseWhileRunning"],
+        &[
+            "vendorId",
+            "productIds",
+            "autoMouseLayer",
+            "dragScrollLayers",
+            "pauseWhileRunning",
+        ],
     ),
     (
         "trackballs",
@@ -754,6 +764,19 @@ pub fn parse_config(data: &[u8]) -> ConfigParse {
     }
     if let Some(v) = r.int("keyboard.autoMouseLayer", 0..=31) {
         c.auto_mouse_layer = v;
+    }
+    if let Some(v) = r.get("keyboard.dragScrollLayers") {
+        let xs: Option<Vec<i32>> = v.as_array().and_then(|a| a.iter().map(|x| whole(x, 0..=31)).collect());
+        match xs {
+            Some(mut xs) => {
+                xs.sort_unstable();
+                xs.dedup();
+                c.drag_scroll_layers = xs
+            }
+            None => r.warn(
+                "keyboard.dragScrollLayers: expected a list of whole numbers from 0 to 31, using the default".into(),
+            ),
+        }
     }
     if let Some(v) = r.get("keyboard.pauseWhileRunning") {
         let s: Option<Vec<String>> = v
@@ -1065,6 +1088,9 @@ pub fn render_config(c: &AppConfig) -> String {
     "productIds": [{products}],
     // The Auto-Mouse Layer, counted from 0 as the keyboard does: the base layer is 0{layer_note}.
     "autoMouseLayer": {layer},
+    // ZSA keyboards: while the keyboard is on one of these layers, the trackballs scroll
+    // (Drag Scroll), like the Navigator on the layers Oryx lists as its Drag Scroll layers.
+    "dragScrollLayers": [{drag_scroll_layers}],
     // Apps that need the keyboard's connection; the helper lets go while one runs.
     "pauseWhileRunning": [{pause_while_running}],
   }},
@@ -1146,6 +1172,12 @@ pub fn render_config(c: &AppConfig) -> String {
             KeyboardMaker::Zsa => String::new(),
         },
         layer = c.auto_mouse_layer,
+        drag_scroll_layers = c
+            .drag_scroll_layers
+            .iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join(", "),
         button_toggle = c.button_tap.toggle_scroll,
         button_max_ms = ms(c.button_tap.max_ms),
         button_max_motion = c.button_tap.max_motion,
@@ -1197,7 +1229,7 @@ pub fn describe_config(c: &AppConfig) -> Vec<String> {
             c.pause_shortcut.map(|s| s.display()).unwrap_or_else(|| "none".into())
         ),
         format!(
-            "keyboard: {} {:04x}:{}, layer {}, pause while running {}",
+            "keyboard: {} {:04x}:{}, layer {}, drag scroll layers {:?}, pause while running {}",
             c.keyboard_name(),
             c.keyboard_vendor_id,
             c.keyboard_product_ids
@@ -1206,6 +1238,7 @@ pub fn describe_config(c: &AppConfig) -> Vec<String> {
                 .collect::<Vec<_>>()
                 .join("/"),
             c.auto_mouse_layer,
+            c.drag_scroll_layers,
             swift_string_array(&c.pause_while_running)
         ),
         format!("trackballs: {trackballs}, {}", tap_text(&c.button_tap)),
