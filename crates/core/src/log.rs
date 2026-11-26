@@ -24,9 +24,16 @@ enum Message {
     Flush(Sender<()>),
 }
 
-/// The log file: $DYGMA_AUTO_MOUSE_HELPER_LOG, else ~/Library/Logs/dygma-auto-mouse-helper.log.
+static PATH: OnceLock<PathBuf> = OnceLock::new();
+
+/// Logs to `path` instead of the usual file. Only before anything has been logged: false after.
+pub fn set_log_path(path: PathBuf) -> bool {
+    PATH.set(path).is_ok()
+}
+
+/// The log file: the one given to [`set_log_path`], else $DYGMA_AUTO_MOUSE_HELPER_LOG, else
+/// ~/Library/Logs/dygma-auto-mouse-helper.log.
 pub fn log_path() -> &'static Path {
-    static PATH: OnceLock<PathBuf> = OnceLock::new();
     PATH.get_or_init(|| match std::env::var_os("DYGMA_AUTO_MOUSE_HELPER_LOG") {
         Some(p) if !p.is_empty() => PathBuf::from(p),
         _ => util::expand_tilde("~/Library/Logs/dygma-auto-mouse-helper.log"),

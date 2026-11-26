@@ -388,9 +388,15 @@ mod tests {
     use std::io::{Read, Write};
     use std::os::fd::FromRawFd;
 
+    /// What the tests log goes to a file of their own, not the app's log.
+    fn quiet_log() {
+        helper_core::log::set_log_path(std::env::temp_dir().join("dygma-auto-mouse-helper-tests.log"));
+    }
+
     /// A Port on one end of a pseudo-terminal, and a File on the other end that plays the
     /// keyboard.
     fn pty_port() -> (Port, std::fs::File) {
+        quiet_log();
         let (mut main, mut sub) = (0, 0);
         // SAFETY: out pointers to two ints; no name, termios or window size.
         let r = unsafe { libc::openpty(&mut main, &mut sub, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) };
@@ -475,6 +481,7 @@ mod tests {
     /// The queue, statuses and replies, with IDs no keyboard has (so no port is opened).
     #[test]
     fn focus_queue_without_a_keyboard() {
+        quiet_log();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let s = seen.clone();
         let focus = Focus::new(Box::new(move |st| s.lock().unwrap().push(st)));

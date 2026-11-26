@@ -95,6 +95,14 @@ fn main() {
     });
 
     if let Some(out) = after("--render") {
+        // Drawing never touches the real settings or log: without --config it gets settings of
+        // its own in a new folder (its steps change them), and it logs there unless told where.
+        let scratch = std::env::temp_dir().join(format!("dygma-auto-mouse-helper-render-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&scratch);
+        let config = config.or_else(|| Some(scratch.join("config.json5")));
+        if std::env::var_os("DYGMA_AUTO_MOUSE_HELPER_LOG").is_none() {
+            helper_core::log::set_log_path(scratch.join("render.log"));
+        }
         let source = args
             .iter()
             .position(|a| a == "--render")
