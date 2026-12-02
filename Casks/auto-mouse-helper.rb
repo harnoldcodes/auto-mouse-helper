@@ -1,6 +1,6 @@
 cask "auto-mouse-helper" do
-  version "0.1.1"
-  sha256 "937bd1bc7bacf139208ca1df5e224a9e21c024fc5e49a36180fc172d86951175"
+  version "1.0.0"
+  sha256 "e44bf06d01dde08af8cdc4119f53caa6d4bef3b44d2c78185bf6fb4e09e8bfb2"
 
   url "https://github.com/harnoldcodes/auto-mouse-helper/releases/download/v#{version}/Auto-Mouse-Helper-#{version}.zip"
   name "Auto-Mouse Helper"
