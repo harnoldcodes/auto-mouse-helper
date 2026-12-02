@@ -177,7 +177,7 @@ tools/screenshots.sh --check     # the README's screenshots match what the code 
 
 1. Bump the version in `crates/app/Info.plist` and `Cargo.toml`, update this README, run `tools/screenshots.sh`, and commit.
 2. Tag `vX.Y.Z` and push the tag.
-3. Run `tools/release.sh vX.Y.Z [notes.md]`. It builds and signs the app from the tag (for Intel too, so Rust needs `rustup target add x86_64-apple-darwin`), publishes the GitHub release and updates the cask. Then commit and push the cask.
+3. Run `tools/release.sh vX.Y.Z [notes.md]`. It builds and signs the app from the tag (for Intel too, so Rust needs `rustup target add x86_64-apple-darwin`; Homebrew's Rust can't, so with it, `brew install rustup` as well, and `release.sh` uses that), publishes the GitHub release and updates the cask. Then commit and push the cask.
 
 `release.sh` refuses a tag whose screenshots aren't what its code draws, or whose README hasn't changed since the last release (`--readme-unchanged` if nothing in it needed to).
 

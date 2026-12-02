@@ -13,7 +13,8 @@
 #
 # The app is built from the tag's crates/ and assets/ with this checkout's install.sh, for
 # both Apple silicon and Intel (Rust needs both targets: rustup target add
-# x86_64-apple-darwin aarch64-apple-darwin), and signed with the self-signed certificate install.sh
+# x86_64-apple-darwin aarch64-apple-darwin; Homebrew's Rust has only this Mac's, so with it,
+# brew install rustup too, which this uses from its keg), and signed with the self-signed certificate install.sh
 # keeps in ~/.local/state/auto-mouse-helper. macOS ties the app's permissions to that
 # certificate, so every release has to be signed with the same one, from the same Mac:
 # with another, everyone who updates grants Input Monitoring and Accessibility again.
@@ -31,6 +32,12 @@ notes=${args[1]:-}
 version=${tag#v}
 cask="$here/Casks/auto-mouse-helper.rb"
 zip_name="Auto-Mouse-Helper-$version.zip"
+
+# Homebrew's rustup is keg-only (off the PATH, beside Homebrew's Rust): use its toolchains,
+# which can have the Intel target.
+if command -v brew >/dev/null && [[ -x "$(brew --prefix rustup 2>/dev/null)/bin/rustup" ]]; then
+  PATH="$(brew --prefix rustup)/bin:$PATH"
+fi
 
 git -C "$here" rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "no tag $tag" >&2; exit 1; }
 git -C "$here" ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || { echo "push $tag first" >&2; exit 1; }
