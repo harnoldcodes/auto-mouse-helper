@@ -10,7 +10,7 @@ use crate::hbox;
 
 const INTRO: &str = "A ZSA keyboard's layers are built in Oryx, and the helper can't read them. Tell it about \
                      two kinds of layer below, counting from 0 as the keyboard does: the base layer is 0, the \
-                     next one in Oryx is 1.";
+                     next one in Oryx is 1, and the highest a ZSA keyboard can have is 31.";
 
 const DRAG_HELP: &str = "The helper never switches to these. It only watches for them: while a key you hold keeps \
                          the keyboard on one, the trackballs scroll instead of moving the pointer. With a Navigator, \
@@ -20,7 +20,7 @@ const DRAG_HELP: &str = "The helper never switches to these. It only watches for
 
 pub struct ZsaLayers {
     pub page: Page,
-    spin: SpinCtrl,
+    layer: TextCtrl,
     field: TextCtrl,
     auto_help: Wrapping,
     warning: Wrapping,
@@ -34,28 +34,29 @@ impl ZsaLayers {
         page.intro(INTRO);
 
         let s = page.section("Auto-Mouse Layer: the helper turns it on");
-        let spin = SpinCtrl::builder(&s.boxed).with_min_value(0).with_max_value(31).build();
-        spin.on_value_changed(|e| {
-            let n = e.get_value();
-            act(move |a| a.edit(|c| c.auto_mouse_layer = n.clamp(0, 31)))
+        let layer = layer_field(&s.boxed);
+        on_commit(layer, move || {
+            let text = layer.get_value();
+            act(move |a| {
+                if let Some(n) = parse_layer(&text) {
+                    a.edit(|c| c.auto_mouse_layer = n);
+                }
+                // What was taken, or the layer as it was if the text wasn't one.
+                show(layer, &a.store.config().auto_mouse_layer.to_string());
+            })
         });
-        s.row("Layer", &hbox!(0; &spin));
+        s.row("Layer", &hbox!(0; &layer));
         let auto_help = page.help(&s.boxed, "", 40);
         s.attach(&auto_help.text);
 
         let s = page.section("Drag Scroll layers: you turn them on (optional)");
-        let field = TextCtrl::builder(&s.boxed)
-            .with_style(TextCtrlStyle::ProcessEnter)
-            .build();
-        field.set_min_size(Size::new(120, -1));
-        let commit = move || {
+        let field = layer_field(&s.boxed);
+        on_commit(field, move || {
             let layers = parse_layers(&field.get_value());
-            act(move |a| a.edit(|c| c.drag_scroll_layers = layers))
-        };
-        field.on_text_enter(move |_| commit());
-        field.on_kill_focus(move |e| {
-            commit();
-            e.skip(true);
+            act(move |a| {
+                a.edit(|c| c.drag_scroll_layers = layers);
+                show(field, &join(&a.store.config().drag_scroll_layers));
+            })
         });
         s.row("Layers", &hbox!(0; &field));
         let drag_help = page.help(&s.boxed, DRAG_HELP, 40);
@@ -80,7 +81,7 @@ impl ZsaLayers {
 
         ZsaLayers {
             page,
-            spin,
+            layer,
             field,
             auto_help,
             warning,
@@ -93,18 +94,12 @@ impl ZsaLayers {
         let a = c.auto_mouse_layer;
         let idle = c.idle_timeout_ms.round() as i64;
         let mut changed = false;
-        if self.spin.value() != a {
-            self.spin.set_value(a);
+        // Not while they're being typed in.
+        if !self.layer.has_focus() {
+            show(self.layer, &a.to_string());
         }
-        let layers = c
-            .drag_scroll_layers
-            .iter()
-            .map(|l| l.to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        // Not while it's being typed in.
-        if !self.field.has_focus() && self.field.get_value() != layers {
-            self.field.change_value(&layers);
+        if !self.field.has_focus() {
+            show(self.field, &join(&c.drag_scroll_layers));
         }
 
         changed |= self.auto_help.set(&format!(
@@ -185,6 +180,44 @@ impl ZsaLayers {
     }
 }
 
+/// A field for layer numbers. Both of the tab's look the same and sit in the same place.
+fn layer_field(parent: &Panel) -> TextCtrl {
+    let field = TextCtrl::builder(parent)
+        .with_style(TextCtrlStyle::ProcessEnter)
+        .build();
+    field.set_min_size(Size::new(120, -1));
+    field
+}
+
+/// Runs `commit` on Return and when the field loses focus.
+fn on_commit(field: TextCtrl, commit: impl Fn() + Copy + 'static) {
+    field.on_text_enter(move |_| commit());
+    field.on_kill_focus(move |e| {
+        commit();
+        e.skip(true);
+    });
+}
+
+/// Puts `text` in the field unless it's there already.
+fn show(field: TextCtrl, text: &str) {
+    if field.get_value() != text {
+        field.change_value(text);
+    }
+}
+
+fn join(layers: &[i32]) -> String {
+    layers.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(", ")
+}
+
+/// One layer number, from 0 to 31, and nothing else.
+fn parse_layer(text: &str) -> Option<i32> {
+    let t = text.trim();
+    if t.is_empty() || !t.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    t.parse::<i32>().ok().filter(|n| (0..=31).contains(n))
+}
+
 /// Layer numbers from a field: every whole number from 0 to 31 in it, in order, once each.
 fn parse_layers(text: &str) -> Vec<i32> {
     let mut layers: Vec<i32> = text
@@ -195,4 +228,28 @@ fn parse_layers(text: &str) -> Vec<i32> {
     layers.sort_unstable();
     layers.dedup();
     layers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_layer() {
+        assert_eq!(parse_layer("3"), Some(3));
+        assert_eq!(parse_layer(" 31 "), Some(31));
+        assert_eq!(parse_layer("0"), Some(0));
+        assert_eq!(parse_layer("32"), None);
+        assert_eq!(parse_layer(""), None);
+        assert_eq!(parse_layer("-1"), None);
+        assert_eq!(parse_layer("3, 4"), None);
+        assert_eq!(parse_layer("x"), None);
+    }
+
+    #[test]
+    fn several_layers() {
+        assert_eq!(parse_layers("6, 4,4 x 40"), vec![4, 6]);
+        assert_eq!(parse_layers(""), Vec::<i32>::new());
+        assert_eq!(join(&[4, 6]), "4, 6");
+    }
 }
