@@ -219,7 +219,7 @@ fn display_path_uses_a_tilde() {
         ConfigStore::new("/elsewhere/config.json5").display_path(),
         "/elsewhere/config.json5"
     );
-    assert!(ConfigStore::default_path().ends_with(".config/dygma-auto-mouse-helper/config.json5"));
+    assert!(ConfigStore::default_path().ends_with(".config/auto-mouse-helper/config.json5"));
 }
 
 #[test]

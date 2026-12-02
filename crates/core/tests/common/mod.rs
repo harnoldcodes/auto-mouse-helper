@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, Once};
 #[allow(dead_code)]
 pub fn setup() {
     static INIT: Once = Once::new();
-    INIT.call_once(|| std::env::set_var("DYGMA_AUTO_MOUSE_HELPER_LOG", "/dev/null"));
+    INIT.call_once(|| std::env::set_var("AUTO_MOUSE_HELPER_LOG", "/dev/null"));
 }
 
 /// A new empty folder under the temp folder, deleted when dropped.

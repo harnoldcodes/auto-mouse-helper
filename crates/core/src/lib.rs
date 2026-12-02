@@ -7,6 +7,7 @@
 //! - [`keyboard_model`]: the keyboard's layers and the edits waiting to be written (sans I/O)
 //! - [`log`]: the log file
 //! - [`json5`]: the JSON5 reader config.json5 is parsed with
+//! - [`migrate`]: moves the settings, backups and log from the app's old name
 
 pub mod config;
 pub mod json5;
@@ -14,6 +15,7 @@ pub mod keyboard_model;
 pub mod keymap;
 pub mod keys;
 pub mod log;
+pub mod migrate;
 pub mod store;
 mod util;
 

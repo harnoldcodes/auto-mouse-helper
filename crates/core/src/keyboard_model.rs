@@ -137,9 +137,9 @@ impl KeyboardModel {
         }
     }
 
-    /// ~/.local/state/dygma-auto-mouse-helper/backup
+    /// ~/.local/state/auto-mouse-helper/backup
     pub fn backup_dir() -> PathBuf {
-        util::expand_tilde("~/.local/state/dygma-auto-mouse-helper/backup")
+        util::expand_tilde("~/.local/state/auto-mouse-helper/backup")
     }
 
     /// ~/Library/Application Support/Bazecor/config.json

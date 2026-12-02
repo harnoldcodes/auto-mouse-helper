@@ -269,6 +269,23 @@ pub fn run(out: PathBuf, source: Option<PathBuf>, config: Option<PathBuf>) {
         steps.push(Step::Icons {
             name: "menu-bar-icons".into(),
         });
+        // A ZSA Voyager, connected: its Auto-Mouse Layer tab (no keymap to show).
+        steps.push(edit(|c| {
+            if let Some(i) = KNOWN_KEYBOARDS.iter().position(|k| k.name == "ZSA Voyager") {
+                c.set_known_keyboard(i);
+            }
+            c.auto_mouse_layer = 3;
+            c.drag_scroll_layers = vec![4];
+        }));
+        steps.push(Step::Do(Box::new(|a| {
+            a.keyboard.forget("", false);
+            a.focus_status = FocusStatus::Open("ZSA Voyager".into());
+        })));
+        for dark in [false, true] {
+            let sfx = if dark { "-dark" } else { "" };
+            // The tab scrolls, so docs_shot can't measure it: as tall as it is.
+            steps.push(shot(&format!("zsa-auto-mouse-layer{sfx}"), LAYER, dark, (760, 640)));
+        }
     } else {
         steps.push(shot("1-general", GENERAL, false, (760, 760)));
         steps.push(edit(|c| c.devices.push(DeviceRef::new(0x046d, 0xb042, "MX Master 4"))));
@@ -392,6 +409,7 @@ fn next(mut steps: Vec<Step>, out: PathBuf) {
                     w.select_tab(tab);
                 }
                 a.tab_changed();
+                stay_inactive();
             });
             mainq::after(SETTLE, move || {
                 // Grow the window to show the whole tab, then give it time to lay itself out again.
@@ -407,22 +425,28 @@ fn next(mut steps: Vec<Step>, out: PathBuf) {
                     })
                     .unwrap_or(false);
                 mainq::after(if grown { SETTLE } else { Duration::ZERO }, move || {
-                    act(move |a| {
-                        if let Some(w) = &a.window {
-                            let path = out.join(format!("{name}.png"));
-                            if ui::snapshot(&w.frame, &path) {
-                                println!("wrote {name}.png");
-                            } else {
-                                eprintln!("couldn't draw {name}.png");
-                            }
-                        }
-                        mainq::defer(move || next(steps, out));
-                    })
+                    when_inactive(
+                        Box::new(move || {
+                            act(move |a| {
+                                if let Some(w) = &a.window {
+                                    let path = out.join(format!("{name}.png"));
+                                    if ui::snapshot(&w.frame, &path) {
+                                        println!("wrote {name}.png");
+                                    } else {
+                                        eprintln!("couldn't draw {name}.png");
+                                    }
+                                }
+                                mainq::defer(move || next(steps, out));
+                            })
+                        }),
+                        INACTIVE_TRIES,
+                    )
                 })
             });
         }
         Step::Picker { name, dark } => {
             set_appearance(dark);
+            stay_inactive();
             ui::key_picker::open(
                 None,
                 Some(90),
@@ -433,14 +457,19 @@ fn next(mut steps: Vec<Step>, out: PathBuf) {
                 keep_away(&f);
             }
             mainq::after(SETTLE, move || {
-                let path = out.join(format!("{name}.png"));
-                if ui::key_picker::snapshot(&path) {
-                    println!("wrote {name}.png");
-                } else {
-                    eprintln!("couldn't draw {name}.png");
-                }
-                ui::key_picker::close();
-                mainq::defer(move || next(steps, out));
+                when_inactive(
+                    Box::new(move || {
+                        let path = out.join(format!("{name}.png"));
+                        if ui::key_picker::snapshot(&path) {
+                            println!("wrote {name}.png");
+                        } else {
+                            eprintln!("couldn't draw {name}.png");
+                        }
+                        ui::key_picker::close();
+                        mainq::defer(move || next(steps, out));
+                    }),
+                    INACTIVE_TRIES,
+                )
             });
         }
         Step::Icons { name } => {
@@ -470,6 +499,30 @@ impl App {
         w.refresh(self);
         w.frame.show(true);
         self.window = Some(w);
+    }
+}
+
+/// The shots show inactive windows, with grey controls. Started from a terminal, the renderer
+/// sometimes becomes the active app anyway (even a moment after it starts), and its controls
+/// would take the accent colour; so it steps back before each shot.
+fn stay_inactive() {
+    if let Some(mtm) = MainThreadMarker::new() {
+        NSApplication::sharedApplication(mtm).deactivate();
+    }
+}
+
+/// How many times [`when_inactive`] steps back before drawing anyway.
+const INACTIVE_TRIES: u32 = 10;
+
+/// Runs `f` once the app isn't the active one, stepping back and waiting a SETTLE each time
+/// it still is (macOS takes a moment to deactivate it).
+fn when_inactive(f: Box<dyn FnOnce()>, tries: u32) {
+    let active = MainThreadMarker::new().is_some_and(|m| NSApplication::sharedApplication(m).isActive());
+    if active && tries > 0 {
+        stay_inactive();
+        mainq::after(SETTLE, move || when_inactive(f, tries - 1));
+    } else {
+        f();
     }
 }
 

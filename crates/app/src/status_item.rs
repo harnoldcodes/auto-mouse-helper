@@ -27,7 +27,7 @@ pub enum Badge {
     PausedBy,
     /// Permissions missing or a trackball out of reach: an orange dot with an exclamation mark.
     Warning,
-    /// No Dygma keyboard on USB: a cross knocked out of a solid dot.
+    /// No keyboard on USB: a cross knocked out of a solid dot.
     NoKeyboard,
 }
 
@@ -170,7 +170,7 @@ impl StatusItem {
         if let Some(button) = self.item.button(mtm) {
             let image = image(icon, text);
             button.setImage(Some(&image));
-            button.setToolTip(Some(&NSString::from_str(&format!("Dygma Auto-Mouse Helper: {text}"))));
+            button.setToolTip(Some(&NSString::from_str(&format!("Auto-Mouse Helper: {text}"))));
         }
         *self.shown.borrow_mut() = Some(key);
     }

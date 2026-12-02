@@ -7,7 +7,7 @@
 
 It writes one layer of the keymap and its colours, and nothing else: LAYOUT below lists the
 keys, every other key on the layer is left transparent (it does what the layer below does).
-First it saves the whole keymap and colour map to ~/.local/state/dygma-auto-mouse-helper/backup/,
+First it saves the whole keymap and colour map to ~/.local/state/auto-mouse-helper/backup/,
 and afterwards it reads them back to check. Quit Bazecor first; the tool quits the helper
 while it holds the keyboard's port and opens it again afterwards. (The helper's Layer tab
 can put mouse clicks on the layer too; this tool also sets the layer's colours.)
@@ -25,8 +25,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from focus import Focus  # noqa: E402
 
-BUNDLE_ID = "io.github.harnoldcodes.dygma-auto-mouse-helper"
-BACKUP_DIR = os.path.expanduser("~/.local/state/dygma-auto-mouse-helper/backup")
+BUNDLE_ID = "io.github.harnoldcodes.auto-mouse-helper"
+BACKUP_DIR = os.path.expanduser("~/.local/state/auto-mouse-helper/backup")
 KEYS, LEDS = 80, 178  # per layer, on the Defy
 
 # --- Key codes (Dygma's keymap numbers) --------------------------------------------------
@@ -114,7 +114,7 @@ def colours(palette):
 
 
 def helper_running():
-    return subprocess.run(["pgrep", "-xq", "dygma-auto-mouse-helper"]).returncode == 0
+    return subprocess.run(["pgrep", "-xq", "auto-mouse-helper"]).returncode == 0
 
 
 def quit_helper():

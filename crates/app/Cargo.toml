@@ -1,9 +1,9 @@
 [package]
-name = "dygma-auto-mouse-helper"
+name = "auto-mouse-helper"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Dygma Auto-Mouse Helper: the menu bar app"
+description = "Auto-Mouse Helper: the menu bar app"
 
 [dependencies]
 helper-core = { path = "../core" }

@@ -5,7 +5,7 @@
 #   tools/release.sh v0.1.0 [notes.md] [--readme-unchanged]
 #
 # Without a notes file, the release notes are the tag's message. Afterwards, commit and
-# push Casks/dygma-auto-mouse-helper.rb.
+# push Casks/auto-mouse-helper.rb.
 #
 # Every release updates the README and its screenshots, so this refuses a tag whose
 # docs/screenshots aren't what its code draws (tools/screenshots.sh), or whose README.md
@@ -14,12 +14,12 @@
 # The app is built from the tag's crates/ and assets/ with this checkout's install.sh, for
 # both Apple silicon and Intel (Rust needs both targets: rustup target add
 # x86_64-apple-darwin aarch64-apple-darwin), and signed with the self-signed certificate install.sh
-# keeps in ~/.local/state/dygma-auto-mouse-helper. macOS ties the app's permissions to that
+# keeps in ~/.local/state/auto-mouse-helper. macOS ties the app's permissions to that
 # certificate, so every release has to be signed with the same one, from the same Mac:
 # with another, everyone who updates grants Input Monitoring and Accessibility again.
 set -euo pipefail
 
-repo=harnoldcodes/dygma-auto-mouse-helper
+repo=harnoldcodes/auto-mouse-helper
 here=$(cd "$(dirname "$0")/.." && pwd)
 readme_unchanged=0
 args=()
@@ -29,8 +29,8 @@ done
 tag=${args[0]:?usage: tools/release.sh <tag> [notes.md] [--readme-unchanged]}
 notes=${args[1]:-}
 version=${tag#v}
-cask="$here/Casks/dygma-auto-mouse-helper.rb"
-zip_name="Dygma-Auto-Mouse-Helper-$version.zip"
+cask="$here/Casks/auto-mouse-helper.rb"
+zip_name="Auto-Mouse-Helper-$version.zip"
 
 git -C "$here" rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "no tag $tag" >&2; exit 1; }
 git -C "$here" ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || { echo "push $tag first" >&2; exit 1; }
@@ -53,8 +53,8 @@ fi
 git -C "$here" archive "$tag" crates assets Cargo.toml Cargo.lock | tar -x -C "$tmp/src"
 cp "$here/install.sh" "$tmp/src/"
 "$tmp/src/install.sh" --build-only --universal
-app="$tmp/src/build/Dygma Auto-Mouse Helper.app"
-lipo -info "$app/Contents/MacOS/dygma-auto-mouse-helper"
+app="$tmp/src/build/Auto-Mouse Helper.app"
+lipo -info "$app/Contents/MacOS/auto-mouse-helper"
 
 mkdir -p "$here/build"
 rm -f "$here/build/$zip_name"

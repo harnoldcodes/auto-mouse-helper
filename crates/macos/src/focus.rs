@@ -390,7 +390,7 @@ mod tests {
 
     /// What the tests log goes to a file of their own, not the app's log.
     fn quiet_log() {
-        helper_core::log::set_log_path(std::env::temp_dir().join("dygma-auto-mouse-helper-tests.log"));
+        helper_core::log::set_log_path(std::env::temp_dir().join("auto-mouse-helper-tests.log"));
     }
 
     /// A Port on one end of a pseudo-terminal, and a File on the other end that plays the

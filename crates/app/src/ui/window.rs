@@ -56,7 +56,7 @@ pub struct SettingsWindow {
 impl SettingsWindow {
     pub fn new() -> SettingsWindow {
         let frame = Frame::builder()
-            .with_title("Dygma Auto-Mouse Helper")
+            .with_title("Auto-Mouse Helper")
             .with_size(Size::new(820, 760))
             .build();
         frame.set_min_size(Size::new(720, 640));
@@ -313,10 +313,10 @@ impl Banners {
             perm_rows.push((mark, open));
         }
         let help = Text::small(
-      &permission.panel,
-      "Turn on Dygma Auto-Mouse Helper in both lists. If it isn't listed, add it with the + button (it's in your \
+            &permission.panel,
+            "Turn on Auto-Mouse Helper in both lists. If it isn't listed, add it with the + button (it's in your \
        Applications folder). The helper restarts itself once Input Monitoring is on.",
-    );
+        );
         help.colour(secondary());
         let help = wrap(help, 260);
         let restart = Button::builder(&permission.panel).with_label("Restart Helper").build();
@@ -398,13 +398,13 @@ impl Banners {
         // Bazecor (or another app from keyboard.pauseWhileRunning) is open.
         changed |= shown(&self.paused_by.panel, a.paused_by.is_some());
         if let Some(app) = &a.paused_by {
-            changed |= self.paused_by_title.set(&format!(
-                "{app} is open, so Dygma Auto-Mouse Helper is turned off for now"
-            ));
+            changed |= self
+                .paused_by_title
+                .set(&format!("{app} is open, so Auto-Mouse Helper is turned off for now"));
             let c = self.paused_by_body.set(&format!(
         "{app} and the helper can't both use the keyboard's connection, so the helper stepped aside when {app} started: \
          the ball only moves the pointer, and the Auto-Mouse Layer, Drag Scroll and Toggle Scroll are off. Quit {app} \
-         to give control back to Dygma Auto-Mouse Helper."
+         to give control back to Auto-Mouse Helper."
       ));
             rewrap(&self.paused_by_body, c, &self.wrapping);
             changed |= c;
@@ -587,7 +587,7 @@ impl GeneralTab {
         });
         let both_hidden = page.help(
             &s.boxed,
-            "With both off, open Dygma Auto-Mouse Helper again (from Finder or Spotlight) to get back to this window.",
+            "With both off, open Auto-Mouse Helper again (from Finder or Spotlight) to get back to this window.",
             40,
         );
         s.attach(&both_hidden.text);
@@ -619,9 +619,7 @@ impl GeneralTab {
         let version = Text::new(&s.boxed, "");
         version.colour(secondary());
         let dev_badge = Pill::new(&s.boxed);
-        let quit = Button::builder(&s.boxed)
-            .with_label("Quit Dygma Auto-Mouse Helper")
-            .build();
+        let quit = Button::builder(&s.boxed).with_label("Quit Auto-Mouse Helper").build();
         quit.on_click(|_| crate::mainq::defer(App::quit));
         let row = hbox!(8; &version.w, &dev_badge.panel);
         row.add_stretch_spacer(1);

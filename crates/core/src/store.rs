@@ -50,9 +50,9 @@ impl ConfigStore {
         }
     }
 
-    /// ~/.config/dygma-auto-mouse-helper/config.json5
+    /// ~/.config/auto-mouse-helper/config.json5
     pub fn default_path() -> PathBuf {
-        util::expand_tilde("~/.config/dygma-auto-mouse-helper/config.json5")
+        util::expand_tilde("~/.config/auto-mouse-helper/config.json5")
     }
 
     pub fn path(&self) -> &Path {

@@ -308,6 +308,20 @@ pub fn other_instances(bundle_id: &str) -> Vec<i32> {
         .collect()
 }
 
+/// Asks every running copy of the app `bundle_id` to quit, as the Dock's Quit does. Returns
+/// how many were asked.
+pub fn quit_app(bundle_id: &str) -> usize {
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(bundle_id))
+        .iter()
+        .filter(|a| a.terminate())
+        .count()
+}
+
+/// Removes the LaunchAgent ~/Library/LaunchAgents/`agent_label`.plist, if there is one.
+pub fn remove_login_agent(agent_label: &str) {
+    remove_agent(&agent_path(agent_label));
+}
+
 /// This process's pid.
 pub fn pid() -> i32 {
     std::process::id() as i32

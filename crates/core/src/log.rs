@@ -1,6 +1,6 @@
-//! Appends to ~/Library/Logs/dygma-auto-mouse-helper.log. Lines from [`vlog`] only appear
+//! Appends to ~/Library/Logs/auto-mouse-helper.log. Lines from [`vlog`] only appear
 //! when "log.verbose" is on. The file is moved to .old.log once it passes 2 MB. The tests set
-//! DYGMA_AUTO_MOUSE_HELPER_LOG to log somewhere else.
+//! AUTO_MOUSE_HELPER_LOG to log somewhere else.
 //!
 //! Lines are stamped when logged and written by a background thread, so callers (the event
 //! tap among them) never wait for the disk. [`flush`] waits until every line so far is written.
@@ -31,12 +31,12 @@ pub fn set_log_path(path: PathBuf) -> bool {
     PATH.set(path).is_ok()
 }
 
-/// The log file: the one given to [`set_log_path`], else $DYGMA_AUTO_MOUSE_HELPER_LOG, else
-/// ~/Library/Logs/dygma-auto-mouse-helper.log.
+/// The log file: the one given to [`set_log_path`], else $AUTO_MOUSE_HELPER_LOG, else
+/// ~/Library/Logs/auto-mouse-helper.log.
 pub fn log_path() -> &'static Path {
-    PATH.get_or_init(|| match std::env::var_os("DYGMA_AUTO_MOUSE_HELPER_LOG") {
+    PATH.get_or_init(|| match std::env::var_os("AUTO_MOUSE_HELPER_LOG") {
         Some(p) if !p.is_empty() => PathBuf::from(p),
-        _ => util::expand_tilde("~/Library/Logs/dygma-auto-mouse-helper.log"),
+        _ => util::expand_tilde("~/Library/Logs/auto-mouse-helper.log"),
     })
 }
 
@@ -147,7 +147,7 @@ fn append(path: &Path, file: &mut Option<File>, line: &str) {
     }
 }
 
-/// dygma-auto-mouse-helper.log → dygma-auto-mouse-helper.old.log
+/// auto-mouse-helper.log → auto-mouse-helper.old.log
 fn old_path(path: &Path) -> PathBuf {
     let mut s = path.with_extension("").into_os_string();
     s.push(".old.log");

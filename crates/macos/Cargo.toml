@@ -3,7 +3,7 @@ name = "helper-macos"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The macOS APIs Dygma Auto-Mouse Helper uses, as small safe wrappers"
+description = "The macOS APIs Auto-Mouse Helper uses, as small safe wrappers"
 
 [dependencies]
 helper-core = { path = "../core" }

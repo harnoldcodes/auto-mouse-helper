@@ -24,6 +24,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "auto-mouse-helper"
+version = "1.0.0"
+dependencies = [
+ "block2",
+ "helper-core",
+ "helper-macos",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "wxdragon",
+]
+
+[[package]]
 name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -210,19 +223,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dygma-auto-mouse-helper"
-version = "0.1.1"
-dependencies = [
- "block2",
- "helper-core",
- "helper-macos",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "wxdragon",
-]
-
-[[package]]
 name = "errno"
 version = "0.3.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -347,14 +347,14 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "helper-core"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "helper-macos"
-version = "0.1.1"
+version = "1.0.0"
 dependencies = [
  "block2",
  "helper-core",

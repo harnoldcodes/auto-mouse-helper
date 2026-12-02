@@ -9,4 +9,4 @@ if [[ -n "${1:-}" ]]; then
 fi
 # The tests' log lines go to a file of their own, not the app's log.
 mkdir -p "$here/target"
-DYGMA_AUTO_MOUSE_HELPER_LOG="$here/target/tests.log" MACOSX_DEPLOYMENT_TARGET=13.0 cargo test --locked --manifest-path "$here/Cargo.toml" --workspace
+AUTO_MOUSE_HELPER_LOG="$here/target/tests.log" MACOSX_DEPLOYMENT_TARGET=13.0 cargo test --locked --manifest-path "$here/Cargo.toml" --workspace

@@ -5,7 +5,7 @@ use helper_core::log;
 #[test]
 fn lines_are_stamped_and_flushed() {
     let path = std::env::temp_dir().join(format!("helper-core-log-test-{}.log", std::process::id()));
-    std::env::set_var("DYGMA_AUTO_MOUSE_HELPER_LOG", &path);
+    std::env::set_var("AUTO_MOUSE_HELPER_LOG", &path);
     assert_eq!(log::log_path(), path);
     log::set_verbose(false);
     log::log("first line");

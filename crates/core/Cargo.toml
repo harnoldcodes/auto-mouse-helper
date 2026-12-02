@@ -3,7 +3,7 @@ name = "helper-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Settings, key tables and keymap decoding for Dygma Auto-Mouse Helper (no UI, no macOS APIs)"
+description = "Settings, key tables and keymap decoding for Auto-Mouse Helper (no UI, no macOS APIs)"
 
 [dependencies]
 # Local time for log lines, printf's %g (to write numbers exactly as the Swift app did) and

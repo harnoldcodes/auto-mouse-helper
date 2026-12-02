@@ -28,8 +28,8 @@ use crate::status_item::{Badge, Entry, Icon, StatusItem};
 use crate::ui::SettingsWindow;
 use crate::vlog;
 
-pub const SHOW_NOTIFICATION: &str = "io.github.harnoldcodes.dygma-auto-mouse-helper.show";
-const LOGIN_AGENT_LABEL: &str = "io.github.harnoldcodes.dygma-auto-mouse-helper.login";
+pub const SHOW_NOTIFICATION: &str = "io.github.harnoldcodes.auto-mouse-helper.show";
+const LOGIN_AGENT_LABEL: &str = "io.github.harnoldcodes.auto-mouse-helper.login";
 
 thread_local! {
   static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -188,7 +188,7 @@ impl App {
     pub fn start(args: Args) {
         let launched_at_login = args.login || system::launched_as_login_item();
         log(&format!(
-            "Dygma Auto-Mouse Helper {} starting (pid {}{})",
+            "Auto-Mouse Helper {} starting (pid {}{})",
             version(),
             std::process::id(),
             if launched_at_login { ", at login" } else { "" }
@@ -994,7 +994,7 @@ fn menu_entries() -> Vec<Entry> {
             version(),
             if is_dev_build() { " (dev build)" } else { "" }
         )),
-        item("Quit Dygma Auto-Mouse Helper", MENU_QUIT, "q", false),
+        item("Quit Auto-Mouse Helper", MENU_QUIT, "q", false),
     ]
 }
 
@@ -1024,7 +1024,7 @@ pub fn axes_words(a: Axes) -> &'static str {
 }
 
 impl App {
-    /// A test hook (DYGMA_AUTO_MOUSE_HELPER_SNAPSHOT_DIR): draws each tab of the settings
+    /// A test hook (AUTO_MOUSE_HELPER_SNAPSHOT_DIR): draws each tab of the settings
     /// window into `dir`/tab-N.png at the window's usual size, then quits.
     pub fn snapshot_tabs(&mut self, dir: &str) {
         self.show_settings();

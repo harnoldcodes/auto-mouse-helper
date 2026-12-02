@@ -1,6 +1,6 @@
-//! Dygma Auto-Mouse Helper: a menu bar app that switches a Dygma Defy to its Auto-Mouse Layer
-//! while a trackball moves, and scrolls with the trackball while a scroll key or button is
-//! held or tapped.
+//! Auto-Mouse Helper: a menu bar app that switches a keyboard (a Dygma Defy, or a ZSA Voyager
+//! or Moonlander) to its Auto-Mouse Layer while a trackball moves, and scrolls with the
+//! trackball while a scroll key or button is held or tapped.
 //!
 //! The app takes --config <path> to use another settings file. Command-line uses of its binary:
 //!   --check-config [path]   read a config file, list what's wrong with it, print the settings
@@ -32,7 +32,7 @@ macro_rules! vlog {
   ($($arg:tt)*) => { helper_core::log::vlog(|| format!($($arg)*)) };
 }
 
-const LOGIN_AGENT_LABEL: &str = "io.github.harnoldcodes.dygma-auto-mouse-helper.login";
+const LOGIN_AGENT_LABEL: &str = "io.github.harnoldcodes.auto-mouse-helper.login";
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -97,10 +97,10 @@ fn main() {
     if let Some(out) = after("--render") {
         // Drawing never touches the real settings or log: without --config it gets settings of
         // its own in a new folder (its steps change them), and it logs there unless told where.
-        let scratch = std::env::temp_dir().join(format!("dygma-auto-mouse-helper-render-{}", std::process::id()));
+        let scratch = std::env::temp_dir().join(format!("auto-mouse-helper-render-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&scratch);
         let config = config.or_else(|| Some(scratch.join("config.json5")));
-        if std::env::var_os("DYGMA_AUTO_MOUSE_HELPER_LOG").is_none() {
+        if std::env::var_os("AUTO_MOUSE_HELPER_LOG").is_none() {
             helper_core::log::set_log_path(scratch.join("render.log"));
         }
         let source = args
@@ -142,6 +142,16 @@ fn main() {
         }
     }
 
+    // Up to 0.1.1 the app was Dygma Auto-Mouse Helper: take over its settings, backups and log,
+    // its LaunchAgent, and the keyboard from a copy of it that's still running.
+    for line in helper_core::migrate::from_old_name() {
+        helper_core::log::log(&line);
+    }
+    system::remove_login_agent(helper_core::migrate::OLD_LOGIN_AGENT_LABEL);
+    if system::quit_app(helper_core::migrate::OLD_BUNDLE_ID) > 0 {
+        helper_core::log::log("asked Dygma Auto-Mouse Helper (the app's old name) to quit");
+    }
+
     let a = app::Args {
         config,
         login: has("--login"),
@@ -150,7 +160,7 @@ fn main() {
     };
 
     let _ = wxdragon::main(move |wx| {
-        wx.set_app_display_name("Dygma Auto-Mouse Helper");
+        wx.set_app_display_name("Auto-Mouse Helper");
         // Closing the settings window keeps the app running in the menu bar.
         wx.set_exit_on_frame_delete(false);
         // One settings window: no Show Tab Bar and Show All Tabs in the View menu.
@@ -166,7 +176,7 @@ fn main() {
             app::with(|a| a.will_terminate());
         });
         // A test hook: draws the settings window's tabs into PNGs in this folder, then quits.
-        if let Ok(dir) = std::env::var("DYGMA_AUTO_MOUSE_HELPER_SNAPSHOT_DIR") {
+        if let Ok(dir) = std::env::var("AUTO_MOUSE_HELPER_SNAPSHOT_DIR") {
             app::App::start(a);
             mainq::after(std::time::Duration::from_millis(1500), move || {
                 app::act(move |a| a.snapshot_tabs(&dir))

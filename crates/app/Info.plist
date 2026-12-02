@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleIdentifier</key><string>io.github.harnoldcodes.dygma-auto-mouse-helper</string>
-  <key>CFBundleName</key><string>Dygma Auto-Mouse Helper</string>
-  <key>CFBundleDisplayName</key><string>Dygma Auto-Mouse Helper</string>
-  <key>CFBundleExecutable</key><string>dygma-auto-mouse-helper</string>
+  <key>CFBundleIdentifier</key><string>io.github.harnoldcodes.auto-mouse-helper</string>
+  <key>CFBundleName</key><string>Auto-Mouse Helper</string>
+  <key>CFBundleDisplayName</key><string>Auto-Mouse Helper</string>
+  <key>CFBundleExecutable</key><string>auto-mouse-helper</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.1</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>1.0.0</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>

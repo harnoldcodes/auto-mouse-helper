@@ -1058,7 +1058,7 @@ pub fn render_config(c: &AppConfig) -> String {
         .join(", ");
 
     format!(
-        r#"// Dygma Auto-Mouse Helper settings. The app keeps this file up to date when you change a
+        r#"// Auto-Mouse Helper settings. The app keeps this file up to date when you change a
 // setting in its window, and picks up edits made here within a moment. Comments you add
 // are not kept: the app rewrites the file in this form.
 //
@@ -1154,7 +1154,7 @@ pub fn render_config(c: &AppConfig) -> String {
 
   "log": {{
     // Log every layer change, scroll change and trackball button press to
-    // ~/Library/Logs/dygma-auto-mouse-helper.log.
+    // ~/Library/Logs/auto-mouse-helper.log.
     "verbose": {verbose},
   }},
 }}
