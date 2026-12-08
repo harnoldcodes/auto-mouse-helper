@@ -10,6 +10,14 @@ fn parse(s: &str) -> ConfigParse {
     parse_config(s.as_bytes())
 }
 
+fn clicks(list: &[(ScrollButton, Click)]) -> ScrollModeClicks {
+    let mut m = ScrollModeClicks::default();
+    for &(b, c) in list {
+        m.set(b, Some(c));
+    }
+    m
+}
+
 /// Every setting changed from its default (the Swift tests' config).
 fn every_setting() -> AppConfig {
     AppConfig {
@@ -31,6 +39,20 @@ fn every_setting() -> AppConfig {
                     usage_page: 9,
                     usage: 4,
                 }),
+                scroll_mode_clicks: clicks(&[
+                    (ScrollButton::mouse(1), Click::Back),
+                    (ScrollButton::mouse(2), Click::Forward),
+                ]),
+                scroll_mode_wheel: ScrollModeWheel {
+                    up: Some(Shortcut {
+                        key: 32,
+                        modifiers: Modifiers::OPTION,
+                    }),
+                    down: Some(Shortcut {
+                        key: 121,
+                        modifiers: Modifiers::NONE,
+                    }),
+                },
                 ..DeviceRef::new(1, 2, "Ball \"X\" // not a comment")
             },
             DeviceRef::new(3, 4, ""),
@@ -39,6 +61,16 @@ fn every_setting() -> AppConfig {
                     usage_page: 0xff07,
                     usage: 9,
                 }),
+                scroll_mode_clicks: clicks(&[
+                    (
+                        ScrollButton {
+                            usage_page: 0xff00,
+                            usage: 1,
+                        },
+                        Click::Middle,
+                    ),
+                    (ScrollButton::mouse(2), Click::Left),
+                ]),
                 ..DeviceRef::new(5, 6, "Odd")
             },
         ],
@@ -375,6 +407,161 @@ fn scroll_buttons() {
             usage: 3
         })
     );
+}
+
+#[test]
+fn scroll_mode_wheel() {
+    let device = |w: &str| {
+        parse(&format!(
+            r#"{{"trackballs": {{"devices": [{{"vendorId": 1, "productId": 2, "scrollModeWheel": {w}}}]}}}}"#
+        ))
+    };
+    let opt = |key| Shortcut {
+        key,
+        modifiers: Modifiers::OPTION,
+    };
+    let p = device(r#"{"up": {"key": "U", "modifiers": ["Option"]}, "down": {"key": "I", "modifiers": ["opt"]}}"#);
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    let w = p.config.devices[0].scroll_mode_wheel;
+    assert_eq!((w.get(true), w.get(false)), (Some(opt(32)), Some(opt(34))));
+    assert_eq!(w.describe(), vec!["Wheel up → ⌥U", "Wheel down → ⌥I"]);
+    let p = device(r#"{"down": {"key": "Page Down"}}"#);
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    let w = p.config.devices[0].scroll_mode_wheel;
+    assert_eq!(w.up, None);
+    assert_eq!(
+        w.down,
+        Some(Shortcut {
+            key: 121,
+            modifiers: Modifiers::NONE
+        }),
+        "no modifier needed"
+    );
+    for none in ["null", "{}", r#"{"up": null, "down": null}"#] {
+        let p = device(none);
+        assert!(
+            p.warnings.is_empty() && p.config.devices[0].scroll_mode_wheel.is_empty(),
+            "{none}"
+        );
+    }
+
+    let p = device(r#"{"up": {"key": "Shift"}, "down": "I", "left": null}"#);
+    assert!(p.config.devices[0].scroll_mode_wheel.is_empty());
+    assert_eq!(
+        p.warnings,
+        vec![
+            "trackballs.devices[0].scrollModeWheel.down: expected { \"key\": \"U\", \"modifiers\": [\"Option\"] } or \
+             null, so it scrolls",
+            "trackballs.devices[0].scrollModeWheel.left: unknown setting, ignored",
+            "trackballs.devices[0].scrollModeWheel.up: a modifier key on its own can't be sent, so it scrolls",
+        ]
+    );
+    let p = device(r#"["U"]"#);
+    assert_eq!(
+        p.warnings,
+        vec![
+            "trackballs.devices[0].scrollModeWheel: expected { \"up\": …, \"down\": … } or null, so the wheel scrolls"
+        ]
+    );
+
+    let mut c = AppConfig::default();
+    c.set_scroll_mode_wheel("047d:2041", true, Some(opt(32)));
+    assert_eq!(c.devices[0].scroll_mode_wheel.up, Some(opt(32)));
+    c.set_scroll_mode_wheel("047d:2041", true, None);
+    assert!(c.devices[0].scroll_mode_wheel.is_empty());
+}
+
+#[test]
+fn scroll_mode_clicks() {
+    let device = |list: &str| {
+        parse(&format!(
+            r#"{{"trackballs": {{"devices": [{{"vendorId": 1, "productId": 2, "scrollModeClicks": {list}}}]}}}}"#
+        ))
+    };
+    let top_left = ScrollButton {
+        usage_page: 0xff00,
+        usage: 1,
+    };
+    let p = device(
+        r#"[{"usagePage": 9, "usage": 2, "click": "forward"}, {"usagePage": 9, "usage": 1, "click": "back"},
+            {"usagePage": 65280, "usage": 1, "click": "middle"}, {"usagePage": 9, "usage": 5, "click": "left"}]"#,
+    );
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    let m = &p.config.devices[0].scroll_mode_clicks;
+    assert_eq!(m.get(ScrollButton::mouse(1)), Some(Click::Back));
+    assert_eq!(m.get(ScrollButton::mouse(2)), Some(Click::Forward));
+    assert_eq!(m.get(ScrollButton::mouse(5)), Some(Click::Left), "mouse 5 too");
+    assert_eq!(m.get(top_left), Some(Click::Middle), "a vendor button");
+    assert_eq!(m.get(ScrollButton::mouse(4)), None);
+    assert_eq!(
+        m.describe(),
+        "Left button → Back (mouse 4), Right button → Forward (mouse 5), Button 5 (usually Forward) → Left click, \
+         Slimblade top-left button → Middle click",
+        "in button order"
+    );
+
+    for none in ["null", "[]"] {
+        let p = device(none);
+        assert!(
+            p.warnings.is_empty() && p.config.devices[0].scroll_mode_clicks.is_empty(),
+            "{none}"
+        );
+    }
+    let p = device(r#"[{"usagePage": 9, "usage": 4, "click": "back"}]"#);
+    assert!(
+        p.warnings.is_empty() && p.config.devices[0].scroll_mode_clicks.is_empty(),
+        "a button set to its own click is no change"
+    );
+
+    let p = device(
+        r#"[{"usagePage": 9, "usage": 1, "click": "back"}, {"usagePage": 9, "usage": 2, "click": "wheel"},
+            {"usagePage": 9, "usage": 3}, {"usagePage": 9, "usage": 1, "click": "forward"}]"#,
+    );
+    assert_eq!(
+        p.config.devices[0].scroll_mode_clicks.get(ScrollButton::mouse(1)),
+        Some(Click::Back),
+        "of two entries for a button, the first counts"
+    );
+    let bad = |i| {
+        format!(
+            "trackballs.devices[0].scrollModeClicks[{i}]: expected {{ \"usagePage\": N, \"usage\": N, \"click\": \
+             \"left\", \"right\", \"middle\", \"back\" or \"forward\" }}, so it's left out"
+        )
+    };
+    assert_eq!(p.warnings, vec![bad(1), bad(2)]);
+    let p = device(r#"{"left": "back"}"#);
+    assert!(p.config.devices[0].scroll_mode_clicks.is_empty());
+    assert_eq!(
+        p.warnings,
+        vec![
+            "trackballs.devices[0].scrollModeClicks: expected a list of { \"usagePage\": N, \"usage\": N, \"click\": \
+             \"…\" }, so every button clicks as itself"
+        ]
+    );
+
+    let mut c = AppConfig::default();
+    c.set_scroll_mode_click("047d:2041", ScrollButton::mouse(2), Some(Click::Forward));
+    c.set_scroll_mode_click("047d:2041", ScrollButton::mouse(1), Some(Click::Left));
+    c.set_scroll_mode_click("047d:2041", top_left, Some(Click::Back));
+    assert_eq!(
+        c.devices[0].scroll_mode_clicks.get(ScrollButton::mouse(1)),
+        None,
+        "itself: no change"
+    );
+    assert_eq!(c.devices[0].scroll_mode_clicks.get(top_left), Some(Click::Back));
+    c.set_scroll_mode_click("047d:2041", ScrollButton::mouse(2), None);
+    c.set_scroll_mode_click("047d:2041", top_left, None);
+    assert!(c.devices[0].scroll_mode_clicks.is_empty());
+
+    assert_eq!(
+        Click::ALL.map(Click::button_number),
+        [0, 1, 2, 3, 4],
+        "macOS's button numbers: back is 3, forward 4"
+    );
+    assert_eq!(ScrollButton::mouse(4).click(), Some(Click::Back));
+    assert_eq!(ScrollButton::mouse(6).click(), None);
+    assert_eq!(top_left.click(), None, "macOS ignores vendor buttons");
+    assert_eq!(ScrollButton::mouse(1).description(), "Left button");
 }
 
 #[test]

@@ -75,11 +75,11 @@ Settings live in the app's window (menu bar icon › **Settings…**, tabs ⌘1 
 ## Quick start
 
 1. Open the app and switch on both permissions. On the General tab, choose your keyboard.
-2. In **Scroll Button**, tick your trackball; its dot lights up while it moves. Click **Learn…** and press the button to use for Drag Scroll and Toggle Scroll. Use one macOS ignores: an ordinary button stops clicking.
+2. In **Scroll Button**, tick your trackball; its dot lights up while it moves. Click **Learn…** and press the button to use for Drag Scroll and Toggle Scroll. Use one macOS ignores: an ordinary button stops clicking on that trackball. Under **In Scroll Mode**, choose what its other buttons click while you scroll (left and right as back and forward, say), and a shortcut for each notch of its wheel up or down (a window manager's previous and next workspace, say): click the wheel's button and press the shortcut.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/scroll-button-dark.png">
-     <img src="docs/screenshots/scroll-button.png" alt="The Scroll Button tab, with a Kensington Slimblade ticked and its top-right button as the scroll button" width="640">
+     <img src="docs/screenshots/scroll-button.png" alt="The Scroll Button tab, with a Kensington Slimblade ticked, its top-right button as the scroll button, and what its buttons and wheel do in Scroll Mode" width="640">
    </picture>
 
 3. In **Scroll Key**, pick the key for Drag Scroll and Toggle Scroll (F20 by default). **Choose…** it from every key, or **Record…** one; F13 to F20 type nothing on a Mac, so they make the best scroll keys. There can be separate keys for up and down and for sideways.
@@ -122,6 +122,8 @@ On a Defy, if you change the scroll key later, every key that sent the old one i
 | Let the ball rest | The **idle timeout** turns the layer off |
 | Hold a scroll button or key, and roll | **Drag Scroll**: Scroll Mode until you let go. The pointer stays put and the ball scrolls |
 | Tap a scroll button or key | **Toggle Scroll**: Scroll Mode, and the layer, stay on until the next press |
+| Click a trackball button in Scroll Mode | It clicks what **In Scroll Mode** says for that trackball |
+| Turn a trackball's wheel in Scroll Mode | Each notch sends its shortcut, if it has one, instead of scrolling |
 | Hold a key that turns on a Drag Scroll layer (ZSA) | **Drag Scroll** until you let go |
 | Hold a mouse button | The layer stays on, so drags aren't cut short |
 | Open Bazecor (Defy) | The app lets go of the keyboard until Bazecor quits |
@@ -160,6 +162,7 @@ On a Defy, if you change the scroll key later, every key that sent the old one i
 - **On a ZSA keyboard** the app pairs over the raw HID interface of Oryx's firmware ([the `oryx` module](https://github.com/zsa/qmk_modules)), which Keymapp and Oryx's live training share. That protocol can only move the keyboard to a layer, turning the others off, so the app remembers the layer the keyboard was on and moves it back at idle. The keyboard reports each layer change and key press, which is how Drag Scroll layers and keys held on the layer work.
 - **Scroll Mode** detaches the pointer from the ball and sends pixel scroll events with trackpad-style phases, so apps scroll smoothly in both directions at once.
 - **The scroll keys** are caught by an event tap, so they never reach apps. Modifier keys can't be scroll keys.
+- **Clicks and wheel turns** are traced to the trackball that made them, by the HID service macOS records as each event's sender, so other mice and the keyboard's mouse keys are left alone. In Scroll Mode the event tap changes a click into another button's, or swallows a wheel notch and posts its shortcut. Buttons macOS ignores, like the Slimblade's top ones, make no click to change, so the app posts one.
 - **Starting at login** uses a login item, or a LaunchAgent if macOS refuses one.
 
 ## Testing

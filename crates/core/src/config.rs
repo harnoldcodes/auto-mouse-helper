@@ -17,6 +17,10 @@ pub struct DeviceRef {
     pub name: String,
     /// The button on this device that scrolls with the ball while held.
     pub scroll_button: Option<ScrollButton>,
+    /// What this device's left and right buttons click in Scroll Mode.
+    pub scroll_mode_clicks: ScrollModeClicks,
+    /// What its wheel does in Scroll Mode.
+    pub scroll_mode_wheel: ScrollModeWheel,
 }
 
 impl DeviceRef {
@@ -26,6 +30,8 @@ impl DeviceRef {
             product_id,
             name: name.into(),
             scroll_button: None,
+            scroll_mode_clicks: ScrollModeClicks::default(),
+            scroll_mode_wheel: ScrollModeWheel::default(),
         }
     }
     /// "047d:2041"
@@ -37,6 +43,8 @@ impl DeviceRef {
     }
 }
 
+/// A button on a mouse or trackball, as HID names it: a scroll button, or one whose click
+/// changes in Scroll Mode.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ScrollButton {
     pub usage_page: i32,
@@ -44,6 +52,23 @@ pub struct ScrollButton {
 }
 
 impl ScrollButton {
+    /// A mouse button: the HID Button page usage (1 left, 2 right, 3 middle, 4 back, 5 forward).
+    pub const fn mouse(usage: i32) -> ScrollButton {
+        ScrollButton {
+            usage_page: 0x09,
+            usage,
+        }
+    }
+    /// The click macOS makes for it: the first five mouse buttons. None for the others, and
+    /// for vendor buttons, which macOS ignores.
+    pub fn click(&self) -> Option<Click> {
+        if !self.is_mouse_button() {
+            return None;
+        }
+        Click::ALL
+            .into_iter()
+            .find(|c| c.button_number() as i32 + 1 == self.usage)
+    }
     /// An ordinary mouse button (HID page 9): the helper swallows its clicks.
     pub fn is_mouse_button(&self) -> bool {
         self.usage_page == 0x09
@@ -51,6 +76,8 @@ impl ScrollButton {
     pub fn description(&self) -> String {
         if self.usage_page == 0x09 {
             return match self.usage {
+                1 => "Left button".into(),
+                2 => "Right button".into(),
                 3 => "Middle button".into(),
                 4 => "Button 4 (usually Back)".into(),
                 5 => "Button 5 (usually Forward)".into(),
@@ -64,6 +91,131 @@ impl ScrollButton {
             return "Slimblade top-left button".into();
         }
         format!("Vendor button (page 0x{:04x}, usage {})", self.usage_page, self.usage)
+    }
+}
+
+/// A mouse click: what a trackball's button can click instead in Scroll Mode.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Click {
+    Left,
+    Right,
+    Middle,
+    Back,
+    Forward,
+}
+
+impl Click {
+    pub const ALL: [Click; 5] = [Click::Left, Click::Right, Click::Middle, Click::Back, Click::Forward];
+
+    /// The mouse button number macOS gives it (kCGMouseEventButtonNumber: the HID Button
+    /// page usage minus one), as browsers and most apps read back and forward.
+    pub fn button_number(self) -> u32 {
+        match self {
+            Click::Left => 0,
+            Click::Right => 1,
+            Click::Middle => 2,
+            Click::Back => 3,
+            Click::Forward => 4,
+        }
+    }
+    /// The name config.json5 uses.
+    pub fn raw_value(self) -> &'static str {
+        match self {
+            Click::Left => "left",
+            Click::Right => "right",
+            Click::Middle => "middle",
+            Click::Back => "back",
+            Click::Forward => "forward",
+        }
+    }
+    pub fn from_raw(s: &str) -> Option<Click> {
+        Self::ALL.into_iter().find(|c| c.raw_value() == s)
+    }
+    /// As the window lists it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Click::Left => "Left click",
+            Click::Right => "Right click",
+            Click::Middle => "Middle click",
+            Click::Back => "Back (mouse 4)",
+            Click::Forward => "Forward (mouse 5)",
+        }
+    }
+}
+
+/// What a trackball's buttons click in Scroll Mode, so the hand that holds a scroll button
+/// can go back and forward, say, without letting go: pairs of a button on the device (as HID
+/// names it, like a scroll button) and the click it makes instead, in button order. A button
+/// left out clicks as itself, or does nothing if macOS ignores it.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
+pub struct ScrollModeClicks(Vec<(ScrollButton, Click)>);
+
+impl ScrollModeClicks {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (ScrollButton, Click)> + '_ {
+        self.0.iter().copied()
+    }
+    /// What `button` clicks in Scroll Mode, if it was changed.
+    pub fn get(&self, button: ScrollButton) -> Option<Click> {
+        self.0.iter().find(|(b, _)| *b == button).map(|&(_, c)| c)
+    }
+    /// Sets what `button` clicks in Scroll Mode; None, or its own click, leaves it as it is.
+    pub fn set(&mut self, button: ScrollButton, click: Option<Click>) {
+        self.0.retain(|(b, _)| *b != button);
+        if let Some(c) = click.filter(|&c| Some(c) != button.click()) {
+            self.0.push((button, c));
+            self.0.sort_by_key(|(b, _)| (b.usage_page, b.usage));
+        }
+    }
+    /// "Left button → Back (mouse 4), Right button → Forward (mouse 5)", or "none".
+    pub fn describe(&self) -> String {
+        if self.0.is_empty() {
+            return "none".into();
+        }
+        self.0
+            .iter()
+            .map(|(b, c)| format!("{} → {}", b.description(), c.title()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// What a trackball's wheel does in Scroll Mode, while the ball scrolls: a keyboard shortcut
+/// for each notch it turns up or down (switching workspaces, say), instead of scrolling. None
+/// scrolls as usual.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct ScrollModeWheel {
+    pub up: Option<Shortcut>,
+    pub down: Option<Shortcut>,
+}
+
+impl ScrollModeWheel {
+    pub fn is_empty(&self) -> bool {
+        self.up.is_none() && self.down.is_none()
+    }
+    /// The shortcut for a notch up (`up`) or down, if there is one.
+    pub fn get(&self, up: bool) -> Option<Shortcut> {
+        if up {
+            self.up
+        } else {
+            self.down
+        }
+    }
+    pub fn set(&mut self, up: bool, shortcut: Option<Shortcut>) {
+        if up {
+            self.up = shortcut
+        } else {
+            self.down = shortcut
+        }
+    }
+    /// ["Wheel up → ⌥U", "Wheel down → ⌥I"], leaving out a direction that scrolls.
+    pub fn describe(&self) -> Vec<String> {
+        [("Wheel up", self.up), ("Wheel down", self.down)]
+            .into_iter()
+            .filter_map(|(name, s)| s.map(|s| format!("{name} → {}", s.display())))
+            .collect()
     }
 }
 
@@ -138,6 +290,14 @@ impl Shortcut {
             .filter(|m| self.modifiers.contains(m.0))
             .map(|m| m.2)
             .collect()
+    }
+
+    /// Why this can't be sent as a keystroke, if it can't: a modifier on its own.
+    pub fn send_problem(&self) -> Option<String> {
+        match key_info(self.key) {
+            Some(k) if k.usable() => None,
+            _ => Some("a modifier key on its own can't be sent".into()),
+        }
     }
 
     /// Why this can't be a shortcut, if it can't.
@@ -262,13 +422,11 @@ impl Default for AppConfig {
             drag_scroll_layers: vec![],
             pause_while_running: vec!["com.dygmalab.bazecor".into()],
             devices: vec![DeviceRef {
-                vendor_id: 0x047d,
-                product_id: 0x2041,
-                name: "Kensington Slimblade".into(),
                 scroll_button: Some(ScrollButton {
                     usage_page: 0xff00,
                     usage: 2,
                 }),
+                ..DeviceRef::new(0x047d, 0x2041, "Kensington Slimblade")
             }],
             activation_threshold: 10,
             activation_window_ms: 250.0,
@@ -341,6 +499,21 @@ impl AppConfig {
     pub fn set_scroll_button(&mut self, key: &str, button: Option<ScrollButton>) {
         if let Some(d) = self.devices.iter_mut().find(|d| d.key() == key) {
             d.scroll_button = button;
+        }
+    }
+
+    /// Sets what a button on a chosen device clicks in Scroll Mode, by the device's key.
+    pub fn set_scroll_mode_click(&mut self, key: &str, button: ScrollButton, click: Option<Click>) {
+        if let Some(d) = self.devices.iter_mut().find(|d| d.key() == key) {
+            d.scroll_mode_clicks.set(button, click);
+        }
+    }
+
+    /// Sets the shortcut a chosen device's wheel sends in Scroll Mode for a notch up (`up`) or
+    /// down, by the device's key; None scrolls.
+    pub fn set_scroll_mode_wheel(&mut self, key: &str, up: bool, shortcut: Option<Shortcut>) {
+        if let Some(d) = self.devices.iter_mut().find(|d| d.key() == key) {
+            d.scroll_mode_wheel.set(up, shortcut);
         }
     }
 
@@ -676,6 +849,84 @@ impl<'a> Reader<'a> {
         ));
         None
     }
+    /// A device's scrollModeClicks: a list of { "usagePage": N, "usage": N, "click": "…" },
+    /// or null for none. An entry that can't be used is left out.
+    fn scroll_mode_clicks(&mut self, v: &Value, key: &str) -> ScrollModeClicks {
+        let mut clicks = ScrollModeClicks::default();
+        if v.is_null() {
+            return clicks;
+        }
+        let Some(list) = v.as_array() else {
+            self.warn(format!(
+                "{key}: expected a list of {{ \"usagePage\": N, \"usage\": N, \"click\": \"…\" }}, so every button \
+                 clicks as itself"
+            ));
+            return clicks;
+        };
+        for (i, item) in list.iter().enumerate() {
+            let d = item.as_object().filter(|d| d.len() == 3);
+            let p = d.and_then(|d| d.get("usagePage")).and_then(|v| whole(v, 1..=0xffff));
+            let u = d.and_then(|d| d.get("usage")).and_then(|v| whole(v, 1..=0xffff));
+            let c = d
+                .and_then(|d| d.get("click"))
+                .and_then(Value::as_str)
+                .and_then(Click::from_raw);
+            match (p, u, c) {
+                (Some(p), Some(u), Some(c)) => {
+                    let b = ScrollButton {
+                        usage_page: p,
+                        usage: u,
+                    };
+                    if clicks.get(b).is_none() {
+                        clicks.set(b, Some(c));
+                    }
+                }
+                _ => self.warn(format!(
+                    "{key}[{i}]: expected {{ \"usagePage\": N, \"usage\": N, \"click\": \"left\", \"right\", \
+                     \"middle\", \"back\" or \"forward\" }}, so it's left out"
+                )),
+            }
+        }
+        clicks
+    }
+    /// A device's scrollModeWheel: { "up": shortcut, "down": shortcut } (each one null to
+    /// scroll), or null.
+    fn scroll_mode_wheel(&mut self, v: &Value, key: &str) -> ScrollModeWheel {
+        let mut wheel = ScrollModeWheel::default();
+        if v.is_null() {
+            return wheel;
+        }
+        let Some(d) = v.as_object() else {
+            self.warn(format!(
+                "{key}: expected {{ \"up\": …, \"down\": … }} or null, so the wheel scrolls"
+            ));
+            return wheel;
+        };
+        for (name, s) in d.iter() {
+            let up = match name {
+                "up" => true,
+                "down" => false,
+                _ => {
+                    self.warn(format!("{key}.{name}: unknown setting, ignored"));
+                    continue;
+                }
+            };
+            if s.is_null() {
+                continue;
+            }
+            match parse_shortcut(s) {
+                Some(s) => match s.send_problem() {
+                    Some(why) => self.warn(format!("{key}.{name}: {why}, so it scrolls")),
+                    None => wheel.set(up, Some(s)),
+                },
+                None => self.warn(format!(
+                    "{key}.{name}: expected {{ \"key\": \"U\", \"modifiers\": [\"Option\"] }} or null, so it scrolls"
+                )),
+            }
+        }
+        wheel
+    }
+
     fn tap(&mut self, section: &str) -> TapSettings {
         let mut t = TapSettings::default();
         if let Some(v) = self.bool(&format!("{section}.tapToToggleScroll")) {
@@ -803,6 +1054,14 @@ pub fn parse_config(data: &[u8]) -> ConfigParse {
                         let key = format!("trackballs.devices[{i}].scrollButton");
                         device.scroll_button = r.button(b, &key, "so it has none").flatten();
                     }
+                    if let Some(v) = d.get("scrollModeClicks") {
+                        let key = format!("trackballs.devices[{i}].scrollModeClicks");
+                        device.scroll_mode_clicks = r.scroll_mode_clicks(v, &key);
+                    }
+                    if let Some(v) = d.get("scrollModeWheel") {
+                        let key = format!("trackballs.devices[{i}].scrollModeWheel");
+                        device.scroll_mode_wheel = r.scroll_mode_wheel(v, &key);
+                    }
                     list.push(device);
                 }
                 _ => ok = false,
@@ -914,6 +1173,18 @@ pub fn parse_config(data: &[u8]) -> ConfigParse {
     }
 }
 
+/// A shortcut as config.json5 writes it: { "key": "P", "modifiers": ["Control", "Option"] }.
+fn shortcut_json(s: &Shortcut) -> String {
+    let k = key_info(s.key)
+        .filter(|k| k.group != KeyGroup::Other)
+        .map(|k| js(&k.name));
+    format!(
+        "{{ \"key\": {}, \"modifiers\": [{}] }}",
+        k.unwrap_or_else(|| s.key.to_string()),
+        s.modifier_names().iter().map(|n| js(n)).collect::<Vec<_>>().join(", ")
+    )
+}
+
 /// { "key": "P", "modifiers": ["Control", "Option"] }; modifiers may be left out.
 fn parse_shortcut(v: &Value) -> Option<Shortcut> {
     let d = v.as_object()?;
@@ -1010,6 +1281,34 @@ pub fn render_config(c: &AppConfig) -> String {
             b.description()
         ),
     };
+    let clicks = |m: &ScrollModeClicks| {
+        if m.is_empty() {
+            return "[],".to_string();
+        }
+        let items: Vec<String> = m
+            .iter()
+            .map(|(b, c)| {
+                format!(
+                    "          {{ \"usagePage\": {}, \"usage\": {}, \"click\": {} }},  // {}",
+                    b.usage_page,
+                    b.usage,
+                    js(c.raw_value()),
+                    b.description()
+                )
+            })
+            .collect();
+        format!("[\n{}\n        ],", items.join("\n"))
+    };
+    let wheel = |w: &ScrollModeWheel| {
+        if w.is_empty() {
+            return "null,".to_string();
+        }
+        let line = |name: &str, s: Option<Shortcut>| match s {
+            None => format!("          \"{name}\": null,"),
+            Some(s) => format!("          \"{name}\": {},  // {}", shortcut_json(&s), s.display()),
+        };
+        format!("{{\n{}\n{}\n        }},", line("up", w.up), line("down", w.down))
+    };
     let devices = if c.devices.is_empty() {
         "[]".to_string()
     } else {
@@ -1018,12 +1317,14 @@ pub fn render_config(c: &AppConfig) -> String {
             .iter()
             .map(|d| {
                 format!(
-                    "      {{\n        \"vendorId\": {}, \"productId\": {},  // {}\n        \"name\": {},\n        \"scrollButton\": {}\n      }},",
+                    "      {{\n        \"vendorId\": {}, \"productId\": {},  // {}\n        \"name\": {},\n        \"scrollButton\": {}\n        \"scrollModeClicks\": {}\n        \"scrollModeWheel\": {}\n      }},",
                     d.vendor_id,
                     d.product_id,
                     d.key(),
                     js(&d.name),
-                    button(&d.scroll_button)
+                    button(&d.scroll_button),
+                    clicks(&d.scroll_mode_clicks),
+                    wheel(&d.scroll_mode_wheel)
                 )
             })
             .collect();
@@ -1031,17 +1332,7 @@ pub fn render_config(c: &AppConfig) -> String {
     };
     let shortcut = match &c.pause_shortcut {
         None => "null,".to_string(),
-        Some(s) => {
-            let k = key_info(s.key)
-                .filter(|k| k.group != KeyGroup::Other)
-                .map(|k| js(&k.name));
-            format!(
-                "{{ \"key\": {}, \"modifiers\": [{}] }},  // {}",
-                k.unwrap_or_else(|| s.key.to_string()),
-                s.modifier_names().iter().map(|n| js(n)).collect::<Vec<_>>().join(", "),
-                s.display()
-            )
-        }
+        Some(s) => format!("{},  // {}", shortcut_json(s), s.display()),
     };
     let key = |code: Option<i32>| match code {
         None => "null,".to_string(),
@@ -1099,8 +1390,13 @@ pub fn render_config(c: &AppConfig) -> String {
   "trackballs": {{
     // The mice and trackballs whose movement turns on the Auto-Mouse Layer, and that can
     // scroll. Each one's scrollButton (null: none) is for Drag Scroll while held and Toggle
-    // Scroll when tapped. An ordinary mouse button (usagePage 9) stops clicking; the left
-    // and right buttons can't be used.
+    // Scroll when tapped. An ordinary mouse button (usagePage 9) stops clicking on that
+    // device; the left and right buttons can't be used. In Scroll Mode, its scrollModeClicks
+    // turn its buttons (usagePage and usage, as for scrollButton) into other clicks: "left",
+    // "right", "middle", "back" (mouse 4) or "forward" (mouse 5). The others click as usual.
+    // Its scrollModeWheel sends a shortcut (as for pauseShortcut, but modifiers are optional)
+    // for each notch the wheel turns "up" or "down" in Scroll Mode, instead of scrolling;
+    // null scrolls.
     "devices": {devices},
     // Toggle Scroll: tap a scroll button to stay in Scroll Mode until the next press of a
     // scroll button or a scroll key.
@@ -1210,12 +1506,24 @@ pub fn describe_config(c: &AppConfig) -> Vec<String> {
             .iter()
             .map(|d| {
                 format!(
-                    "{} ({}, scroll button: {})",
+                    "{} ({}, scroll button: {}{})",
                     if d.name.is_empty() { "?" } else { &d.name },
                     d.key(),
                     d.scroll_button
                         .map(|b| b.description())
-                        .unwrap_or_else(|| "none".into())
+                        .unwrap_or_else(|| "none".into()),
+                    {
+                        let mut s: Vec<String> = Vec::new();
+                        if !d.scroll_mode_clicks.is_empty() {
+                            s.push(d.scroll_mode_clicks.describe());
+                        }
+                        s.extend(d.scroll_mode_wheel.describe());
+                        if s.is_empty() {
+                            String::new()
+                        } else {
+                            format!(", in Scroll Mode {}", s.join(", "))
+                        }
+                    }
                 )
             })
             .collect::<Vec<_>>()

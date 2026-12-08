@@ -25,7 +25,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "auto-mouse-helper"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "block2",
  "helper-core",
@@ -347,14 +347,14 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "helper-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "helper-macos"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "block2",
  "helper-core",

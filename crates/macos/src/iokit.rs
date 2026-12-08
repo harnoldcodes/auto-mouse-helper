@@ -49,6 +49,10 @@ extern "C" {
     pub(crate) fn IOObjectRelease(object: IoObject) -> KernReturn;
     pub(crate) fn IOIteratorNext(iterator: IoObject) -> IoObject;
     pub(crate) fn IOServiceMatching(name: *const c_char) -> CFTypeRef;
+    /// A matching dictionary (+1) for the registry entry with this ID.
+    pub(crate) fn IORegistryEntryIDMatching(entry_id: u64) -> CFTypeRef;
+    /// Consumes one reference to `matching`; returns a +1 service or 0.
+    pub(crate) fn IOServiceGetMatchingService(main_port: u32, matching: CFTypeRef) -> IoObject;
     /// Consumes one reference to `matching`.
     pub(crate) fn IOServiceGetMatchingServices(
         main_port: u32,
@@ -111,6 +115,12 @@ extern "C" {
     pub(crate) fn IOHIDDeviceGetProperty(device: IOHIDDeviceRef, key: CFStringRef) -> CFTypeRef;
     pub(crate) fn IOHIDDeviceOpen(device: IOHIDDeviceRef, options: IOOptionBits) -> IOReturn;
     pub(crate) fn IOHIDDeviceGetService(device: IOHIDDeviceRef) -> IoObject;
+    /// Every element when `matching` is null; a +1 CFArray of IOHIDElementRef, or null.
+    pub(crate) fn IOHIDDeviceCopyMatchingElements(
+        device: IOHIDDeviceRef,
+        matching: CFTypeRef,
+        options: IOOptionBits,
+    ) -> CFTypeRef;
     pub(crate) fn IOHIDDeviceRegisterInputReportCallback(
         device: IOHIDDeviceRef,
         report: *mut u8,

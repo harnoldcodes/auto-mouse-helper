@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use helper_core::config::{AppConfig, DeviceRef, ScrollButton};
 use helper_core::log::log;
+use helper_macos::cg;
 use helper_macos::hid::{self, HidDevice, HidManager};
 
 use crate::engine::Engine;
@@ -30,12 +31,36 @@ pub struct PointerDevice {
     pub held: bool,
     /// That app, when it's one the helper recognises (see known_holder).
     pub holder: Option<String>,
+    /// The buttons whose click can change in Scroll Mode: the first five mouse buttons it has
+    /// (left, right, middle, back, forward) and vendor buttons (the Slimblade's top two), in
+    /// that order.
+    pub buttons: Vec<ScrollButton>,
+    /// It has a scroll wheel (or a ball that twists to scroll), whose notches can send a
+    /// shortcut in Scroll Mode.
+    pub wheel: bool,
 }
 
 impl PointerDevice {
     pub fn key(&self) -> String {
         DeviceRef::key_for(self.vendor_id as _, self.product_id as _)
     }
+}
+
+/// The buttons of [`PointerDevice::buttons`] among a device's HID buttons (usage page and
+/// usage pairs), added to `into` in order: mouse buttons, then vendor ones.
+pub fn scroll_mode_buttons(hid: &[(u32, u32)], into: &mut Vec<ScrollButton>) {
+    for &(page, usage) in hid {
+        if (page == PAGE_BUTTON && (1..=5).contains(&usage)) || page >= 0xff00 {
+            let b = ScrollButton {
+                usage_page: page as _,
+                usage: usage as _,
+            };
+            if !into.contains(&b) {
+                into.push(b);
+            }
+        }
+    }
+    into.sort_by_key(|b| (b.usage_page != PAGE_BUTTON as i32, b.usage_page, b.usage));
 }
 
 /// The app that has a device to itself, from the `IOUserClientCreator` strings of the device's
@@ -97,6 +122,9 @@ pub struct Devices {
     manager: Option<HidManager>,
     devices: HashMap<usize, (PointerDevice, HidDevice)>,
     last_moved: HashMap<String, f64>,
+    /// Vendor buttons (device key, button) held down whose press was posted as a click (that
+    /// mouse button number), so their release is posted too.
+    posted: HashMap<(String, ScrollButton), u32>,
 }
 
 impl Devices {
@@ -113,6 +141,7 @@ impl Devices {
             manager: None,
             devices: HashMap::new(),
             last_moved: HashMap::new(),
+            posted: HashMap::new(),
         }
     }
 
@@ -187,6 +216,12 @@ impl Devices {
             transport: d.transport(),
             held: false,
             holder: None,
+            buttons: {
+                let mut b = Vec::new();
+                scroll_mode_buttons(&d.buttons(), &mut b);
+                b
+            },
+            wheel: d.has_wheel(),
         }
     }
 
@@ -286,6 +321,14 @@ impl Devices {
             return;
         };
         vlog!("devices: removed {}", p.name);
+        // A click posted for one of its buttons would stay down.
+        let key = p.key();
+        let gone: Vec<(String, ScrollButton)> = self.posted.keys().filter(|(k, _)| *k == key).cloned().collect();
+        for g in gone {
+            if let Some(n) = self.posted.remove(&g) {
+                cg::post_click(n, false, cg::cursor_location());
+            }
+        }
         if cfg.uses_device(p.vendor_id as _, p.product_id as _) {
             log(&format!("trackball disconnected: {}", p.name));
             engine.device_removed(&p.key(), cfg, kb);
@@ -313,6 +356,13 @@ impl Devices {
                     first.held = true;
                     first.holder = p.holder.clone();
                 }
+                let hid: Vec<(u32, u32)> = p
+                    .buttons
+                    .iter()
+                    .map(|b| (b.usage_page as u32, b.usage as u32))
+                    .collect();
+                scroll_mode_buttons(&hid, &mut first.buttons);
+                first.wheel |= p.wheel;
             } else {
                 by_key.push(p.clone());
             }
@@ -377,6 +427,28 @@ impl Devices {
                 return None;
             }
         }
+        // A vendor button macOS ignores (the Slimblade's top ones) with a click in Scroll Mode:
+        // nothing reaches the event tap to change, so its press and release are posted.
+        if page >= 0xff00 && button_type {
+            let b = ScrollButton {
+                usage_page: page as _,
+                usage: usage as _,
+            };
+            if v != 0 {
+                let click = chosen.scroll_mode_clicks.get(b).filter(|_| engine.is_scrolling());
+                if let Some(c) = click {
+                    vlog!("{} in Scroll Mode on {}: {}", b.description(), p.name, c.title());
+                    cg::post_click(c.button_number(), true, cg::cursor_location());
+                    self.posted.insert((key, b), c.button_number());
+                    engine.activity();
+                    return None;
+                }
+            } else if let Some(n) = self.posted.remove(&(key.clone(), b)) {
+                cg::post_click(n, false, cg::cursor_location());
+                engine.activity();
+                return None;
+            }
+        }
         match (page, usage) {
             (PAGE_GENERIC_DESKTOP, USAGE_X) => {
                 if v != 0 {
@@ -390,6 +462,9 @@ impl Devices {
             }
             (PAGE_GENERIC_DESKTOP, USAGE_WHEEL) => {
                 if v != 0 {
+                    if engine.is_scrolling() {
+                        vlog!("wheel {v} on {} in Scroll Mode", p.name);
+                    }
                     engine.activity()
                 }
             }

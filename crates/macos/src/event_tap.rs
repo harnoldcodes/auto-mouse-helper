@@ -10,7 +10,10 @@ use crate::cf::{
     kCFRunLoopCommonModes, CFMachPortCreateRunLoopSource, CFMachPortInvalidate, CFMachPortRef, CFRelease,
     CFRunLoopAddSource, CFRunLoopGetMain, CFRunLoopRemoveSource, CFRunLoopSourceRef,
 };
-use crate::cg::{CGEventGetIntegerValueField, CGEventGetLocation, CGEventRef};
+use crate::cg::{
+    CGEventGetFlags, CGEventGetIntegerValueField, CGEventGetLocation, CGEventRef, CGEventSetIntegerValueField,
+    POSTED_MARK,
+};
 use crate::log::log;
 
 const SESSION_TAP: u32 = 1; // kCGSessionEventTap
@@ -29,14 +32,22 @@ const KEY_UP: u32 = 11;
 const OTHER_MOUSE_DOWN: u32 = 25;
 const OTHER_MOUSE_UP: u32 = 26;
 const OTHER_MOUSE_DRAGGED: u32 = 27;
+const SCROLL_WHEEL: u32 = 22;
 const DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
 const DISABLED_BY_USER_INPUT: u32 = 0xFFFF_FFFF;
 
 const FIELD_MOUSE_BUTTON_NUMBER: u32 = 3; // kCGMouseEventButtonNumber
 const FIELD_KEYBOARD_AUTOREPEAT: u32 = 8; // kCGKeyboardEventAutorepeat
 const FIELD_KEYBOARD_KEYCODE: u32 = 9; // kCGKeyboardEventKeycode
+/// Undocumented: the I/O Registry ID of the HID event service that sent the event (0 for one
+/// an app posted). Long relied on by mouse utilities to tell devices apart.
+const FIELD_SENDER_ID: u32 = 87;
+const FIELD_SOURCE_USER_DATA: u32 = 42; // kCGEventSourceUserData
+const FIELD_SCROLL_DELTA_Y: u32 = 11; // kCGScrollWheelEventDeltaAxis1 (lines)
+const FIELD_SCROLL_FIXED_DELTA_Y: u32 = 93; // kCGScrollWheelEventFixedPtDeltaAxis1
+const FIELD_SCROLL_POINT_DELTA_Y: u32 = 96; // kCGScrollWheelEventPointDeltaAxis1
 
-const EVENT_TYPES: [u32; 12] = [
+const EVENT_TYPES: [u32; 13] = [
     KEY_DOWN,
     KEY_UP,
     MOUSE_MOVED,
@@ -49,6 +60,7 @@ const EVENT_TYPES: [u32; 12] = [
     RIGHT_MOUSE_UP,
     OTHER_MOUSE_DOWN,
     OTHER_MOUSE_UP,
+    SCROLL_WHEEL,
 ];
 
 type TapCallback = extern "C" fn(proxy: *mut c_void, kind: u32, event: CGEventRef, info: *mut c_void) -> CGEventRef;
@@ -64,6 +76,7 @@ extern "C" {
         info: *mut c_void,
     ) -> CFMachPortRef;
     fn CGEventTapEnable(tap: CFMachPortRef, enable: bool);
+    fn CGEventSetType(event: CGEventRef, kind: u32);
 }
 
 /// What happened.
@@ -113,6 +126,13 @@ pub enum TapKind {
     LeftMouseDragged,
     /// The pointer moved with the right button held.
     RightMouseDragged,
+    /// A scroll: a wheel turned, a trackpad swiped, or an app posted one.
+    ScrollWheel {
+        /// Which way the device turned, before natural scrolling reverses it: Some(true) for a
+        /// wheel rolled up (away from you), Some(false) for down, None when it didn't move up
+        /// or down (sideways only).
+        up: Option<bool>,
+    },
 }
 
 /// One event the tap saw.
@@ -122,6 +142,11 @@ pub struct TapEvent {
     pub kind: TapKind,
     /// The pointer position the event carries (global coordinates, top-left origin).
     pub location: (f64, f64),
+    /// Which device sent it: the I/O Registry ID of its HID event service, 0 for an event an
+    /// app posted. [`crate::hid::sender_ids`] says which device that is.
+    pub sender: u64,
+    /// The modifier keys held, as CGEventFlags (see the cg::FLAG_* bits).
+    pub flags: u64,
 }
 
 impl TapEvent {
@@ -144,6 +169,55 @@ pub enum TapAction {
     Pass,
     /// Drop it: no app sees it.
     Swallow,
+    /// A mouse button's press, release or drag: make it the same event for another button
+    /// (a mouse button number, as in [`TapKind::OtherMouseDown`]: 0 left, 1 right, 2 middle,
+    /// 3 back, 4 forward). Changed in place, so it goes on to apps without coming back
+    /// through this tap. Other events pass unchanged.
+    Remap {
+        /// The button the event is for now.
+        button: u32,
+    },
+}
+
+/// CGEventRef's type, for its Objective-C encoding.
+#[repr(C)]
+struct OpaqueCGEvent {
+    _private: [u8; 0],
+}
+
+// SAFETY: CGEventRef is a pointer to the struct __CGEvent, as AppKit's method types say.
+unsafe impl objc2::encode::RefEncode for OpaqueCGEvent {
+    const ENCODING_REF: objc2::encode::Encoding =
+        objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("__CGEvent", &[]));
+}
+
+/// Whether macOS reversed a scroll event from the way the device turned (natural
+/// scrolling), as AppKit's NSEvent.isDirectionInvertedFromDevice says.
+fn direction_inverted(event: CGEventRef) -> bool {
+    use objc2::rc::{autoreleasepool, Retained};
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    autoreleasepool(|_| {
+        // SAFETY: event is a valid scroll event; eventWithCGEvent: copies what it needs and
+        // returns an autoreleased NSEvent (or nil), retained here.
+        let ns: Option<Retained<AnyObject>> =
+            unsafe { msg_send![class!(NSEvent), eventWithCGEvent: event as *mut OpaqueCGEvent] };
+        // SAFETY: ns is an NSEvent of type scroll wheel, for which the property is defined.
+        ns.is_some_and(|ns| unsafe { msg_send![&*ns, isDirectionInvertedFromDevice] })
+    })
+}
+
+/// The event type for `button` in the same phase (press, release, drag) as `kind`.
+fn remapped_type(kind: u32, button: u32) -> Option<u32> {
+    let phase = match kind {
+        LEFT_MOUSE_DOWN | RIGHT_MOUSE_DOWN | OTHER_MOUSE_DOWN => [LEFT_MOUSE_DOWN, RIGHT_MOUSE_DOWN, OTHER_MOUSE_DOWN],
+        LEFT_MOUSE_UP | RIGHT_MOUSE_UP | OTHER_MOUSE_UP => [LEFT_MOUSE_UP, RIGHT_MOUSE_UP, OTHER_MOUSE_UP],
+        LEFT_MOUSE_DRAGGED | RIGHT_MOUSE_DRAGGED | OTHER_MOUSE_DRAGGED => {
+            [LEFT_MOUSE_DRAGGED, RIGHT_MOUSE_DRAGGED, OTHER_MOUSE_DRAGGED]
+        }
+        _ => return None,
+    };
+    Some(phase[(button as usize).min(2)])
 }
 
 struct Inner {
@@ -241,6 +315,9 @@ extern "C" fn callback(_proxy: *mut c_void, kind: u32, event: CGEventRef, info: 
         }
         // SAFETY: event is the valid event being delivered.
         let field = |f| unsafe { CGEventGetIntegerValueField(event, f) };
+        if field(FIELD_SOURCE_USER_DATA) == POSTED_MARK {
+            return event; // a click this app posted (cg::post_click)
+        }
         let key = || {
             (
                 field(FIELD_KEYBOARD_KEYCODE) as u16,
@@ -267,6 +344,19 @@ extern "C" fn callback(_proxy: *mut c_void, kind: u32, event: CGEventRef, info: 
             MOUSE_MOVED => TapKind::MouseMoved,
             LEFT_MOUSE_DRAGGED => TapKind::LeftMouseDragged,
             RIGHT_MOUSE_DRAGGED => TapKind::RightMouseDragged,
+            SCROLL_WHEEL => {
+                let dy = [
+                    FIELD_SCROLL_DELTA_Y,
+                    FIELD_SCROLL_FIXED_DELTA_Y,
+                    FIELD_SCROLL_POINT_DELTA_Y,
+                ]
+                .into_iter()
+                .map(field)
+                .find(|&d| d != 0)
+                .unwrap_or(0);
+                let up = (dy != 0).then(|| (dy > 0) != direction_inverted(event));
+                TapKind::ScrollWheel { up }
+            }
             _ => return event,
         };
         // SAFETY: event is the valid event being delivered.
@@ -274,6 +364,9 @@ extern "C" fn callback(_proxy: *mut c_void, kind: u32, event: CGEventRef, info: 
         let ev = TapEvent {
             kind: tap_kind,
             location: (p.x, p.y),
+            sender: field(FIELD_SENDER_ID) as u64,
+            // SAFETY: event is the valid event being delivered.
+            flags: unsafe { CGEventGetFlags(event) },
         };
         // Busy (the handler caused an event that came straight back): let it through.
         let Ok(mut handler) = inner.handler.try_borrow_mut() else {
@@ -282,6 +375,45 @@ extern "C" fn callback(_proxy: *mut c_void, kind: u32, event: CGEventRef, info: 
         match handler(ev) {
             TapAction::Pass => event,
             TapAction::Swallow => ptr::null_mut(),
+            TapAction::Remap { button } => {
+                if let Some(t) = remapped_type(kind, button) {
+                    // SAFETY: event is the valid event being delivered; a tap may change it.
+                    unsafe {
+                        CGEventSetType(event, t);
+                        CGEventSetIntegerValueField(event, FIELD_MOUSE_BUTTON_NUMBER, button as i64);
+                    }
+                }
+                event
+            }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remapped_click_keeps_its_phase() {
+        assert_eq!(
+            remapped_type(LEFT_MOUSE_DOWN, 3),
+            Some(OTHER_MOUSE_DOWN),
+            "left press to back"
+        );
+        assert_eq!(
+            remapped_type(RIGHT_MOUSE_UP, 4),
+            Some(OTHER_MOUSE_UP),
+            "right release to forward"
+        );
+        assert_eq!(remapped_type(LEFT_MOUSE_DRAGGED, 2), Some(OTHER_MOUSE_DRAGGED));
+        assert_eq!(
+            remapped_type(LEFT_MOUSE_DOWN, 1),
+            Some(RIGHT_MOUSE_DOWN),
+            "left to right"
+        );
+        assert_eq!(remapped_type(RIGHT_MOUSE_DRAGGED, 0), Some(LEFT_MOUSE_DRAGGED));
+        assert_eq!(remapped_type(OTHER_MOUSE_UP, 0), Some(LEFT_MOUSE_UP));
+        assert_eq!(remapped_type(KEY_DOWN, 3), None, "only mouse buttons");
+        assert_eq!(remapped_type(MOUSE_MOVED, 3), None, "moving with no button held");
+    }
 }

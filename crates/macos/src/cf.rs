@@ -66,6 +66,8 @@ extern "C" {
         count: CFIndex,
         callbacks: *const CallBacks,
     ) -> CFTypeRef;
+    pub(crate) fn CFArrayGetCount(array: CFTypeRef) -> CFIndex;
+    pub(crate) fn CFArrayGetValueAtIndex(array: CFTypeRef, index: CFIndex) -> CFTypeRef;
 
     pub(crate) fn CFRunLoopGetMain() -> CFRunLoopRef;
     pub(crate) fn CFRunLoopAddSource(rl: CFRunLoopRef, source: CFRunLoopSourceRef, mode: CFRunLoopMode);

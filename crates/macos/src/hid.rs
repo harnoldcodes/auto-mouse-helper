@@ -48,6 +48,7 @@ pub const USAGE_Y: u32 = 0x31;
 /// kHIDUsage_GD_Wheel.
 pub const USAGE_WHEEL: u32 = 0x38;
 
+const ELEMENT_TYPE_INPUT_MISC: u32 = 1; // kIOHIDElementTypeInput_Misc
 const ELEMENT_TYPE_INPUT_BUTTON: u32 = 2; // kIOHIDElementTypeInput_Button
 const REQUEST_LISTEN_EVENT: u32 = 1; // kIOHIDRequestTypeListenEvent
 const ACCESS_GRANTED: u32 = 0; // kIOHIDAccessTypeGranted
@@ -64,6 +65,42 @@ pub fn input_monitoring_granted() -> bool {
 pub fn request_input_monitoring() -> bool {
     // SAFETY: plain IOKit call with a valid request type.
     unsafe { IOHIDRequestAccess(REQUEST_LISTEN_EVENT) }
+}
+
+/// The USB (or Bluetooth) vendor and product IDs of the device that sent an event, from its
+/// sender ([`crate::TapEvent::sender`]): the I/O Registry entry with that ID (the device's HID
+/// event service) and the first VendorID and ProductID found on it or above it. None for 0
+/// (an event an app posted) or when the entry is gone or says nothing.
+pub fn sender_ids(sender: u64) -> Option<(u32, u32)> {
+    if sender == 0 {
+        return None;
+    }
+    // SAFETY: returns a +1 matching dictionary or null.
+    let matching = unsafe { IORegistryEntryIDMatching(sender) };
+    if matching.is_null() {
+        return None;
+    }
+    // SAFETY: consumes the dictionary reference; the result is a +1 service or 0.
+    let service = Object(unsafe { IOServiceGetMatchingService(MAIN_PORT_DEFAULT, matching) });
+    if service.0 == 0 {
+        return None;
+    }
+    let search = |key: &str| {
+        let k = cf::string(key);
+        // SAFETY: valid entry, plane and key; the result is a +1 reference or null.
+        let r = unsafe {
+            IORegistryEntrySearchCFProperty(
+                service.0,
+                SERVICE_PLANE.as_ptr() as *const c_char,
+                k.get(),
+                ptr::null(),
+                ITERATE_PARENTS_RECURSIVELY,
+            )
+        };
+        // SAFETY: Create rule; the owned value is a valid CF object.
+        unsafe { cf::Owned::from_create(r) }.and_then(|o| unsafe { cf::to_i64(o.get()) })
+    };
+    Some((search("VendorID")? as u32, search("ProductID")? as u32))
 }
 
 /// A HID device (one interface of a mouse or trackball). Cloning retains it. Two values are
@@ -126,6 +163,43 @@ impl HidDevice {
     /// How it's connected (kIOHIDTransportKey: "USB", "Bluetooth", "SPI", ...); may be empty.
     pub fn transport(&self) -> String {
         self.string_property("Transport")
+    }
+
+    /// Its buttons, as HID usage page and usage pairs in the order the device lists them
+    /// (mouse buttons are page 9; some devices add vendor pages, 0xff00 and up, or media keys).
+    pub fn buttons(&self) -> Vec<(u32, u32)> {
+        self.inputs(|kind| kind == ELEMENT_TYPE_INPUT_BUTTON)
+    }
+
+    /// Whether it has a scroll wheel (Generic Desktop Wheel), or a ball that twists to scroll
+    /// like the Slimblade's.
+    pub fn has_wheel(&self) -> bool {
+        self.inputs(|kind| kind == ELEMENT_TYPE_INPUT_MISC || kind == ELEMENT_TYPE_INPUT_BUTTON)
+            .contains(&(0x01, 0x38))
+    }
+
+    /// Its input elements of the types `kind` accepts, as (usage page, usage), once each.
+    fn inputs(&self, kind: impl Fn(u32) -> bool) -> Vec<(u32, u32)> {
+        // SAFETY: self.0 is a valid device; null matching asks for every element (+1 array).
+        let r = unsafe { IOHIDDeviceCopyMatchingElements(self.0, ptr::null(), HID_OPTIONS_NONE) };
+        // SAFETY: Create rule.
+        let Some(array) = (unsafe { cf::Owned::from_create(r) }) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        // SAFETY: array is a valid CFArray of IOHIDElementRef, alive while this runs.
+        unsafe {
+            for i in 0..cf::CFArrayGetCount(array.get()) {
+                let e = cf::CFArrayGetValueAtIndex(array.get(), i) as IOHIDElementRef;
+                if !e.is_null() && kind(IOHIDElementGetType(e)) {
+                    let b = (IOHIDElementGetUsagePage(e), IOHIDElementGetUsage(e));
+                    if !out.contains(&b) {
+                        out.push(b);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Built into the Mac (kIOHIDBuiltInKey): the internal keyboard and trackpad.

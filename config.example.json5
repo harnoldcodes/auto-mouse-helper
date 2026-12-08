@@ -40,13 +40,20 @@
   "trackballs": {
     // The mice and trackballs whose movement turns on the Auto-Mouse Layer, and that can
     // scroll. Each one's scrollButton (null: none) is for Drag Scroll while held and Toggle
-    // Scroll when tapped. An ordinary mouse button (usagePage 9) stops clicking; the left
-    // and right buttons can't be used.
+    // Scroll when tapped. An ordinary mouse button (usagePage 9) stops clicking on that
+    // device; the left and right buttons can't be used. In Scroll Mode, its scrollModeClicks
+    // turn its buttons (usagePage and usage, as for scrollButton) into other clicks: "left",
+    // "right", "middle", "back" (mouse 4) or "forward" (mouse 5). The others click as usual.
+    // Its scrollModeWheel sends a shortcut (as for pauseShortcut, but modifiers are optional)
+    // for each notch the wheel turns "up" or "down" in Scroll Mode, instead of scrolling;
+    // null scrolls.
     "devices": [
       {
         "vendorId": 1149, "productId": 8257,  // 047d:2041
         "name": "Kensington Slimblade",
         "scrollButton": { "usagePage": 65280, "usage": 2 },  // Slimblade top-right button
+        "scrollModeClicks": [],
+        "scrollModeWheel": null,
       },
     ],
     // Toggle Scroll: tap a scroll button to stay in Scroll Mode until the next press of a

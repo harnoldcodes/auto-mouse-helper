@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use helper_core::config::{
-    AppConfig, DeviceRef, KeyboardMaker, Modifiers, ScrollKeyRole, Shortcut, SidewaysRolling, TapSource,
-    KNOWN_KEYBOARDS,
+    AppConfig, Click, DeviceRef, KeyboardMaker, Modifiers, ScrollButton, ScrollKeyRole, Shortcut, SidewaysRolling,
+    TapSource, KNOWN_KEYBOARDS,
 };
 use helper_core::keys::{key_info, key_name, KeyGroup};
 use helper_macos::focus::FocusStatus;
@@ -875,6 +875,23 @@ struct DeviceRow {
     learning: bool,
     learn_message: Option<String>,
     can_learn: bool,
+    /// The buttons whose click can change in Scroll Mode (see PointerDevice::buttons).
+    buttons: Vec<ScrollButton>,
+    /// It has a wheel, which can send shortcuts in Scroll Mode.
+    wheel: bool,
+    /// The wheel shortcut being recorded for it: up (true) or down.
+    recording_wheel: Option<bool>,
+}
+
+/// A button's name in the In Scroll Mode list.
+fn scroll_mode_button_name(b: ScrollButton) -> String {
+    match (b.usage_page, b.usage) {
+        (9, 4) => "Back button (4)".into(),
+        (9, 5) => "Forward button (5)".into(),
+        (0xff00, 1) => "Top-left button".into(),
+        (0xff00, 2) => "Top-right button".into(),
+        _ => b.description(),
+    }
 }
 
 struct ScrollButtonTab {
@@ -897,7 +914,9 @@ impl ScrollButtonTab {
       "Tick the ones whose movement turns on the Auto-Mouse Layer, and that can scroll. The dot lights up while a \
        device moves, to tell them apart. Each ticked one can have its own scroll button: hold it for Drag Scroll, tap \
        it for Toggle Scroll. Click Learn, then press the button. Buttons that macOS doesn't use (like the Slimblade's \
-       top-right one) work best; an ordinary button (middle, back, forward) stops clicking, on every mouse.",
+       top-right one) work best; an ordinary button (middle, back, forward) stops clicking on that device. In Scroll \
+       Mode, each of its buttons can click something else, such as back and forward, and its wheel can \
+       send a shortcut for each notch.",
     );
         let toggle = ToggleScrollSection::new(&page, TapSource::Button);
         ScrollButtonTab {
@@ -933,13 +952,29 @@ impl ScrollButtonTab {
                     learning: d.learning.as_deref() == Some(&r.key()),
                     learn_message: None,
                     can_learn: false,
+                    buttons: p.buttons.clone(),
+                    wheel: p.wheel,
+                    recording_wheel: None,
                     r,
                 }
             })
             .collect();
         for c in &cfg.devices {
             if !rows.iter().any(|r| r.r.key() == c.key()) {
+                // Not connected, so its buttons aren't known: left, right and the ones it uses.
+                let mut hid = vec![(9, 1), (9, 2)];
+                hid.extend(c.scroll_button.iter().map(|b| (b.usage_page as u32, b.usage as u32)));
+                hid.extend(
+                    c.scroll_mode_clicks
+                        .iter()
+                        .map(|(b, _)| (b.usage_page as u32, b.usage as u32)),
+                );
+                let mut buttons = Vec::new();
+                crate::devices::scroll_mode_buttons(&hid, &mut buttons);
                 rows.push(DeviceRow {
+                    buttons,
+                    wheel: !c.scroll_mode_wheel.is_empty(),
+                    recording_wheel: None,
                     r: c.clone(),
                     detail: format!("{} · not connected", c.key()),
                     connected: false,
@@ -953,6 +988,14 @@ impl ScrollButtonTab {
             }
         }
         for row in &mut rows {
+            row.recording_wheel = match a.recording {
+                Some(Recording::WheelShortcut {
+                    vendor_id,
+                    product_id,
+                    up,
+                }) if DeviceRef::key_for(vendor_id, product_id) == row.r.key() => Some(up),
+                _ => None,
+            };
             row.can_learn = d.opened && row.connected && !row.held && d.learning.is_none();
             if d.learn_message_for.as_deref() == Some(&row.r.key()) && !d.learn_message.is_empty() {
                 row.learn_message = Some(d.learn_message.clone());
@@ -1106,6 +1149,102 @@ impl ScrollButtonTab {
                     h.colour(secondary());
                     v.add_spacer(2);
                     v.add(&h.w, 0, SizerFlag::Left, 38);
+                }
+
+                // What its buttons click in Scroll Mode, two to a line. The scroll button is greyed
+                // out: it's what turns Scroll Mode on.
+                if !row.buttons.is_empty() {
+                    let label = Text::new(&list, "In Scroll Mode");
+                    label.colour(secondary());
+                    v.add_spacer(8);
+                    v.add(&label.w, 0, SizerFlag::Left, 38);
+                    let grid = FlexGridSizer::builder(0, 4).with_vgap(6).with_hgap(8).build();
+                    for (i, &button) in row.buttons.iter().enumerate() {
+                        let name = Text::new(&list, &scroll_mode_button_name(button));
+                        let choice = Choice::builder(&list).build();
+                        // Its own click first (no change), or "No click" for one macOS ignores.
+                        let own = button.click();
+                        let options: Vec<Option<Click>> = match own {
+                            Some(o) => std::iter::once(Some(o))
+                                .chain(Click::ALL.into_iter().filter(|&c| c != o).map(Some))
+                                .collect(),
+                            None => std::iter::once(None).chain(Click::ALL.map(Some)).collect(),
+                        };
+                        if chosen.scroll_button == Some(button) {
+                            choice.append("Scroll button");
+                            choice.set_selection(0);
+                            choice.enable(false);
+                            name.colour(secondary());
+                        } else {
+                            for o in &options {
+                                choice.append(o.map(Click::title).unwrap_or("No click"));
+                            }
+                            let now = chosen.scroll_mode_clicks.get(button).or(own);
+                            let at = options.iter().position(|&o| o == now).unwrap_or(0);
+                            choice.set_selection(at as u32);
+                            let k = key.clone();
+                            choice.on_selection_changed(move |e| {
+                                let Some(&click) = e.get_selection().and_then(|i| options.get(i as usize)) else {
+                                    return;
+                                };
+                                let k = k.clone();
+                                act(move |a| a.edit(|c| c.set_scroll_mode_click(&k, button, click)))
+                            });
+                        }
+                        let gap = if i % 2 == 1 { 16 } else { 0 };
+                        grid.add(&name.w, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, gap);
+                        grid.add(&choice, 0, SizerFlag::AlignCenterVertical | SizerFlag::Expand, 0);
+                    }
+                    // Its wheel, on a line of its own: a shortcut for each notch, or it scrolls.
+                    if row.wheel {
+                        if row.buttons.len() % 2 == 1 {
+                            grid.add_spacer(1);
+                            grid.add_spacer(1);
+                        }
+                        for up in [true, false] {
+                            let name = Text::new(&list, if up { "Wheel up" } else { "Wheel down" });
+                            let label = if row.recording_wheel == Some(up) {
+                                "Press a shortcut…".to_string()
+                            } else {
+                                chosen
+                                    .scroll_mode_wheel
+                                    .get(up)
+                                    .map(|s| s.display())
+                                    .unwrap_or_else(|| "Scrolls".into())
+                            };
+                            let b = Button::builder(&list).with_label(&label).build();
+                            let (vendor_id, product_id) = (row.r.vendor_id, row.r.product_id);
+                            b.on_click(move |_| {
+                                act(move |a| {
+                                    let r = Recording::WheelShortcut {
+                                        vendor_id,
+                                        product_id,
+                                        up,
+                                    };
+                                    a.recording = if a.recording == Some(r) { None } else { Some(r) };
+                                })
+                            });
+                            let gap = if up { 0 } else { 16 };
+                            grid.add(&name.w, 0, SizerFlag::AlignCenterVertical | SizerFlag::Left, gap);
+                            grid.add(&b, 0, SizerFlag::AlignCenterVertical | SizerFlag::Expand, 0);
+                        }
+                    }
+                    grid.add_growable_col(1, 1);
+                    grid.add_growable_col(3, 1);
+                    v.add_spacer(6);
+                    v.add_sizer(&grid, 0, SizerFlag::Expand | SizerFlag::Left, 54);
+                    if let Some(up) = row.recording_wheel {
+                        let hint = Text::new(
+                            &list,
+                            &format!(
+                                "Press the shortcut to send for each notch {}. Delete: scroll as usual. Esc: cancel.",
+                                if up { "up" } else { "down" }
+                            ),
+                        );
+                        hint.colour(secondary());
+                        v.add_spacer(6);
+                        v.add(&hint.w, 0, SizerFlag::Left, 54);
+                    }
                 }
             }
         }

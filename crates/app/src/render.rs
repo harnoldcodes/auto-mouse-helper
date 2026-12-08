@@ -11,7 +11,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use helper_core::config::{DeviceRef, Modifiers, ScrollKeyRole, Shortcut, SidewaysRolling, KNOWN_KEYBOARDS};
+use helper_core::config::{
+    DeviceRef, Modifiers, ScrollButton, ScrollKeyRole, Shortcut, SidewaysRolling, KNOWN_KEYBOARDS,
+};
 use helper_core::keyboard_model::bazecor_layer_names;
 use helper_core::keymap::{self, split_superkeys, KEYS_PER_LAYER, TRANSPARENT};
 use helper_core::log::log;
@@ -154,6 +156,24 @@ fn device(vendor_id: i64, product_id: i64, name: &str, manufacturer: &str, trans
         transport: transport.into(),
         held: false,
         holder: None,
+        buttons: if vendor_id == 0x047d {
+            // The Slimblade: left, right and its two top buttons, which macOS ignores.
+            vec![
+                ScrollButton::mouse(1),
+                ScrollButton::mouse(2),
+                ScrollButton {
+                    usage_page: 0xff00,
+                    usage: 1,
+                },
+                ScrollButton {
+                    usage_page: 0xff00,
+                    usage: 2,
+                },
+            ]
+        } else {
+            (1..=5).map(ScrollButton::mouse).collect()
+        },
+        wheel: true,
     }
 }
 
